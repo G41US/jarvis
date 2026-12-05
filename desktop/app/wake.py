@@ -5,7 +5,7 @@ Started automatically by server.py, or run it alone to debug:
     venv\Scripts\python.exe wake.py
 
 Set JARVIS_WAKE_DEBUG=1 to print the live detection score every two seconds.
-Set JARVIS_WAKE_THRESHOLD=0.2 to make it more sensitive (default 0.3).
+Set JARVIS_WAKE_THRESHOLD=0.15 to make it more sensitive (default 0.2).
 Set JARVIS_MIC_INDEX=<n> to pick a microphone (the device list prints at start).
 Set JARVIS_WAKE_GAIN_MAX=1 to turn off the automatic boost for quiet microphones (default 6).
 """
@@ -20,7 +20,7 @@ import openwakeword
 from openwakeword.model import Model
 
 SERVER = os.environ.get("JARVIS_SERVER", "http://127.0.0.1:8000")
-THRESHOLD = float(os.environ.get("JARVIS_WAKE_THRESHOLD", "0.3"))
+THRESHOLD = float(os.environ.get("JARVIS_WAKE_THRESHOLD", "0.2"))   # his real "Hey Jarvis" often scores 0.2-0.3; room noise stays under 0.2
 DEBUG = os.environ.get("JARVIS_WAKE_DEBUG", "0") == "1"
 MIC_INDEX = os.environ.get("JARVIS_MIC_INDEX", "").strip()
 RATE = 16000
