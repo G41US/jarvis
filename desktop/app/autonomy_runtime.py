@@ -345,12 +345,14 @@ class AutonomyRuntime:
         self.stop_event.set()
         if self.worker and self.worker.is_alive(): self.worker.join(timeout=3)
 
-    def _execute_tool(self, name: str, args: dict) -> dict:
+    def _execute_tool(self, name: str, args: dict, run_id: str = '', step_id: str = '') -> dict:
         if name == "fetch_page": return fetch_page(str(args.get("url") or ""))
         if name in WORKSPACE_ACTIONS:
             ws = self.workspace()
             if name == "workspace_read_file": return ws.read_file(str(args.get("path") or ""))
-            if name == "workspace_write_file": return ws.write_file(str(args.get("path") or ""), args.get("text"))
+            if name == "workspace_write_file":
+                return ws.write_file(str(args.get("path") or ""), args.get("text"),
+                                     backup_key=f"{run_id}-{step_id}" if run_id and step_id else None)
             if name == "workspace_run_tests":
                 return ws.run_tests(str(args.get("test_path") or "tests"), int(args.get("timeout_seconds") or 120))
             if name == "workspace_git_diff": return ws.git_diff_check()
@@ -469,7 +471,7 @@ class AutonomyRuntime:
             self.store.audit("step_execution_started", {"tool": name, "action_digest": decision.action_digest},
                              run_id=run_id, step_id=step["step_id"])
             try:
-                result = self._execute_tool(name, args)
+                result = self._execute_tool(name, args, run_id, step['step_id'])
                 if not isinstance(result, dict): result = {"text": str(result), "verified": False}
                 if name == "workspace_run_tests" and not result.get("passed"):
                     raise RuntimeError("Project test suite failed: " + str(result.get("output", ""))[:1200])
