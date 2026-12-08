@@ -1,8 +1,8 @@
-"""HTTP control plane for the staged autonomy runtime.
+"""Governed background execution for JARVIS's read-only research profile.
 
-This first integration exposes durable run intake and operator controls only.
-It deliberately does not execute queued plans yet; execution is added after the
-existing tool registry has per-tool adapters and verification contracts.
+Only explicitly allowlisted, read-only research tools are executable in this
+first worker. All other actions remain unavailable until separately classified,
+adapted, tested and gated by the governor.
 """
 from __future__ import annotations
 
@@ -23,9 +23,9 @@ class AutonomyRequestError(ValueError):
         self.detail = detail
 
 
-READ_ONLY_TOOLS = frozenset({
-    "search_web", "news_headlines", "wikipedia", "fetch_page",
-})
+# fetch_page is deliberately excluded from unattended execution because arbitrary
+# URLs create an SSRF boundary. It can be added after URL/IP validation exists.
+READ_ONLY_TOOLS = frozenset({"search_web", "news_headlines", "wikipedia"})
 
 
 class AutonomyRuntime:
@@ -34,6 +34,8 @@ class AutonomyRuntime:
         self.enabled = os.environ.get("JARVIS_AUTONOMY_ENABLED", "0").strip().lower() in {"1", "true", "yes"}
         self.paused = False
         self.lock = threading.RLock()
+        self.stop_event = threading.Event()
+        self.worker: threading.Thread | None = None
         self.store = AutonomyStore(namespace["DB_PATH"])
         workspace = os.environ.get("JARVIS_AUTONOMY_WORKSPACE", "").strip()
         self.governor = AutonomyGovernor(
@@ -49,8 +51,9 @@ class AutonomyRuntime:
             return {
                 "enabled": self.enabled,
                 "paused": self.paused,
-                "execution_available": False,
-                "queue_mode": "durable_intake_only",
+                "execution_available": self.enabled,
+                "queue_mode": "read_only_background_worker" if self.enabled else "disabled",
+                "worker_alive": bool(self.worker and self.worker.is_alive()),
                 "allowed_tools": sorted(READ_ONLY_TOOLS.intersection(self.ns.get("_TOOL_REGISTRY", {}))),
             }
 
@@ -58,27 +61,34 @@ class AutonomyRuntime:
         if not self.enabled:
             raise AutonomyRequestError(409, "Autonomy is disabled. Set JARVIS_AUTONOMY_ENABLED=1 and restart JARVIS.")
         if self.paused:
-            raise AutonomyRequestError(409,"Autonomy is paused.")
+            raise AutonomyRequestError(409, "Autonomy is paused.")
+        if not isinstance(payload, dict):
+            raise AutonomyRequestError(422, "Request body must be an object.")
         goal = str(payload.get("goal") or "").strip()
         raw_steps = payload.get("steps")
         if not goal or not isinstance(raw_steps, list) or not raw_steps:
             raise AutonomyRequestError(422, "Provide a goal and at least one proposed read-only step.")
         if len(raw_steps) > self.governor.max_steps:
-            raise AutonomyRequestError(422,"Plan exceeds the configured step budget.")
+            raise AutonomyRequestError(422, "Plan exceeds the configured step budget.")
 
         available = READ_ONLY_TOOLS.intersection(self.ns.get("_TOOL_REGISTRY", {}))
         steps = []
+        seen_ids = set()
         for index, raw in enumerate(raw_steps):
             if not isinstance(raw, dict):
-                raise AutonomyRequestError(422,f"Step {index + 1} must be an object.")
+                raise AutonomyRequestError(422, f"Step {index + 1} must be an object.")
             tool_name = str(raw.get("tool_name") or "").strip()
             arguments = raw.get("arguments") or {}
             if tool_name not in available:
-                raise AutonomyRequestError(422,f"Tool is not enabled for autonomous intake: {tool_name or '(empty)'}")
+                raise AutonomyRequestError(422, f"Tool is not enabled for autonomous execution: {tool_name or '(empty)'}")
             if not isinstance(arguments, dict):
-                raise AutonomyRequestError(422,f"Arguments for step {index + 1} must be an object.")
+                raise AutonomyRequestError(422, f"Arguments for step {index + 1} must be an object.")
+            step_id = str(raw.get("step_id") or f"step-{index + 1}")
+            if step_id in seen_ids:
+                raise AutonomyRequestError(422, f"Duplicate step_id: {step_id}")
+            seen_ids.add(step_id)
             steps.append(PlanStep(
-                step_id=str(raw.get("step_id") or f"step-{index + 1}"),
+                step_id=step_id,
                 tool_name=tool_name,
                 arguments=arguments,
                 action_class=ActionClass.READ,
@@ -95,12 +105,10 @@ class AutonomyRuntime:
             max_runtime_seconds=self.governor.max_runtime_seconds,
         )
         run_id = self.store.create_run(
-            goal, plan.to_dict(),
-            profile="read_only_research",
-            budget_steps=plan.max_steps,
-            budget_seconds=plan.max_runtime_seconds,
+            goal, plan.to_dict(), profile="read_only_research",
+            budget_steps=plan.max_steps, budget_seconds=plan.max_runtime_seconds,
         )
-        self.store.audit("run_queued", {"step_count": len(steps), "mode": "durable_intake_only"}, run_id=run_id)
+        self.store.audit("run_queued", {"step_count": len(steps), "mode": "read_only_background_worker"}, run_id=run_id)
         return {"run_id": run_id, "status": "queued", "execution_started": False}
 
     def set_paused(self, paused: bool) -> dict:
@@ -110,11 +118,110 @@ class AutonomyRuntime:
             self.store.audit("autonomy_paused" if self.paused else "autonomy_resumed", {})
             return self.status()
 
+    def cancel_run(self, run_id: str) -> dict:
+        run = self.store.get_run(run_id)
+        if run is None:
+            raise AutonomyRequestError(404, "Autonomy run not found.")
+        if run["status"] in {"completed", "failed", "cancelled"}:
+            return {"run_id": run_id, "status": run["status"]}
+        self.store.update_run(run_id, "cancelled", error="Cancelled by operator.")
+        self.store.audit("run_cancelled", {"source": "operator"}, run_id=run_id)
+        return {"run_id": run_id, "status": "cancelled"}
+
+    def start(self) -> None:
+        if not self.enabled or (self.worker and self.worker.is_alive()):
+            return
+        self.stop_event.clear()
+        self.worker = threading.Thread(target=self._worker_loop, name="jarvis-autonomy-worker", daemon=True)
+        self.worker.start()
+        print("[AUTONOMY] read-only background worker started.")
+
+    def stop(self) -> None:
+        self.stop_event.set()
+        if self.worker and self.worker.is_alive():
+            self.worker.join(timeout=3)
+
+    def _worker_loop(self) -> None:
+        while not self.stop_event.is_set():
+            try:
+                if self.enabled and not self.paused:
+                    queued = [r for r in self.store.list_runs(limit=50) if r["status"] == "queued"]
+                    if queued:
+                        self._execute_run(queued[-1]["run_id"])
+                        continue
+            except Exception as exc:
+                print(f"[AUTONOMY] worker loop error: {type(exc).__name__}: {exc}")
+            self.stop_event.wait(0.5)
+
+    def _execute_run(self, run_id: str) -> None:
+        run = self.store.get_run(run_id)
+        if not run or run["status"] != "queued":
+            return
+        started = time.monotonic()
+        completed = 0
+        self.store.update_run(run_id, "running")
+        self.store.audit("run_started", {}, run_id=run_id)
+        registry = self.ns.get("_TOOL_REGISTRY", {})
+        for step in run["steps"]:
+            if self.stop_event.is_set():
+                self.store.update_run(run_id, "paused", error="Server stopping; run can resume after restart.")
+                return
+            current = self.store.get_run(run_id)
+            if not current or current["status"] == "cancelled":
+                return
+            while self.paused and not self.stop_event.is_set():
+                time.sleep(0.2)
+            if self.stop_event.is_set():
+                self.store.update_run(run_id, "paused", error="Server stopping; run can resume after restart.")
+                return
+            if time.monotonic() - started >= self.governor.max_runtime_seconds:
+                self.store.update_run(run_id, "failed", error="Run time budget exhausted.")
+                self.store.audit("run_budget_exhausted", {}, run_id=run_id)
+                return
+            payload = step["payload"]
+            name = payload["tool_name"]
+            args = payload.get("arguments") or {}
+            decision = self.governor.evaluate(
+                name, args, ActionClass.READ, step_count=completed,
+                elapsed_seconds=time.monotonic() - started,
+            )
+            if not decision.allowed:
+                self.store.checkpoint_step(run_id, step["step_id"], "failed", {"error": decision.reason})
+                self.store.update_run(run_id, "failed", current_step=completed, error=decision.reason)
+                return
+            self.store.checkpoint_step(run_id, step["step_id"], "running", increment_attempt=True)
+            self.store.audit("step_execution_started", {"tool": name, "action_digest": decision.action_digest},
+                             run_id=run_id, step_id=step["step_id"])
+            try:
+                fn = registry.get(name)
+                if fn is None or name not in READ_ONLY_TOOLS:
+                    raise RuntimeError("Tool is no longer allowlisted.")
+                result = str(fn(**args))
+                failed = result.startswith(("Couldn't execute ", f"Tool {name} failed:", f"Tool {name} got bad arguments:", "Unknown tool:"))
+                if failed:
+                    raise RuntimeError(result[:1000])
+                self.store.checkpoint_step(run_id, step["step_id"], "succeeded", {"text": result[:12000]})
+                self.store.audit("step_execution_succeeded", {"tool": name, "result_chars": len(result)},
+                                 run_id=run_id, step_id=step["step_id"])
+                completed += 1
+                self.store.update_run(run_id, "running", current_step=completed)
+            except Exception as exc:
+                message = f"{type(exc).__name__}: {str(exc)[:1000]}"
+                self.store.checkpoint_step(run_id, step["step_id"], "failed", {"error": message})
+                self.store.audit("step_execution_failed", {"tool": name, "error": message},
+                                 run_id=run_id, step_id=step["step_id"])
+                self.store.update_run(run_id, "failed", current_step=completed, error=message)
+                return
+        self.store.update_run(run_id, "completed", current_step=completed)
+        self.store.audit("run_completed", {"completed_steps": completed}, run_id=run_id)
+
 
 def install(namespace: dict[str, Any]) -> None:
     app = namespace["app"]
     runtime = AutonomyRuntime(namespace)
     namespace["_AUTONOMY_RUNTIME"] = runtime
+    app.add_event_handler("startup", runtime.start)
+    app.add_event_handler("shutdown", runtime.stop)
 
     @app.get("/autonomy/status")
     async def autonomy_status():
@@ -140,10 +247,17 @@ def install(namespace: dict[str, Any]) -> None:
         except AutonomyRequestError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
+    @app.post("/autonomy/runs/{run_id}/cancel")
+    async def autonomy_cancel_run(run_id: str):
+        try:
+            return runtime.cancel_run(run_id)
+        except AutonomyRequestError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
     @app.post("/autonomy/pause")
     async def autonomy_pause(payload: dict):
         if "paused" not in payload or not isinstance(payload["paused"], bool):
             raise HTTPException(status_code=422, detail="paused must be a boolean.")
         return runtime.set_paused(payload["paused"])
 
-    print("[AUTONOMY] control plane loaded; execution remains disabled until the executor integration is complete.")
+    print("[AUTONOMY] control plane loaded; only allowlisted read-only research tools can execute.")
