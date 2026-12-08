@@ -4140,7 +4140,7 @@ async def chat_stream(payload: dict):
         return StreamingResponse(_empty(), media_type="text/event-stream")
     # Explicit natural-language handoff. Ordinary chat remains untouched; the
     # user must prefix a request with "autonomously:" or "run in background:".
-    auto_match = re.match(r"^\\s*(?:autonomously:|run in background:|jarvis,\\s*autonomously\\s+)(.*)$", user_text, re.I | re.S)
+    auto_match = re.match(r"^\s*(?:autonomously:|run in background:|jarvis,\s*autonomously\s+)(.*)$", user_text, re.I | re.S)
     if auto_match:
         runtime = globals().get("_AUTONOMY_RUNTIME")
         goal = auto_match.group(1).strip()
