@@ -34,4 +34,4 @@ jobs:
           PYTHONPATH: desktop/app
         run: python -m unittest discover -s tests/python -v
       - name: Compile autonomy modules
-        run: python -m py_compile desktop/app/autonomy_models.py desktop/app/autonomy_governor.py desktop/app/autonomy_store.py
+        run: python -m py_compile desktop/app/autonomy_models.py desktop/app/autonomy_governor.py desktop/app/autonomy_store.py desktop/app/autonomy_runtime.py
