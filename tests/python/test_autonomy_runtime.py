@@ -167,17 +167,15 @@ class AutonomyRuntimeTests(unittest.TestCase):
         self.assertEqual(completed["status"], "completed")
         self.assertTrue(completed["steps"][0]["result"]["passed"])
 
-    def test_workspace_plan_cannot_claim_read_class_for_a_write(self):
+    def test_workspace_plan_rejects_path_traversal_before_queueing(self):
         runtime = self.runtime()
-        result = runtime.create_run({
-            "goal": "Write a file",
-            "steps": [{"tool_name": "workspace_write_file",
-                       "arguments": {"path": "../outside.txt", "text": "x"},
-                       "action_class": "read"}],
-        }, "workspace")
-        runtime._execute_run(result["run_id"])
-        run = runtime.store.get_run(result["run_id"])
-        self.assertEqual(run["status"], "failed")
+        with self.assertRaises(AutonomyRequestError):
+            runtime.create_run({
+                "goal": "Write a file",
+                "steps": [{"tool_name": "workspace_write_file",
+                           "arguments": {"path": "../outside.txt", "text": "x"},
+                           "action_class": "read"}],
+            }, "workspace")
         self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "outside.txt")))
 
 
