@@ -51,6 +51,35 @@ class AutonomyRuntimeTests(unittest.TestCase):
             runtime.create_run({"goal": "Do something", "steps": [{"tool_name": "use_computer"}]})
         self.assertEqual(caught.exception.status_code, 422)
 
+
+    def test_read_only_worker_executes_and_checkpoints_results(self):
+        runtime = self.runtime()
+        result = runtime.create_run({
+            "goal": "Research",
+            "steps": [
+                {"tool_name": "search_web", "arguments": {"query": "safe test"}},
+                {"tool_name": "search_web", "arguments": {"query": "second test"}},
+            ],
+        })
+        runtime._execute_run(result["run_id"])
+        run = runtime.store.get_run(result["run_id"])
+        self.assertEqual(run["status"], "completed")
+        self.assertEqual(run["current_step"], 2)
+        self.assertEqual([step["status"] for step in run["steps"]], ["succeeded", "succeeded"])
+        self.assertEqual(run["steps"][0]["result"]["text"], "ok")
+
+    def test_run_failure_is_checkpointed(self):
+        runtime = self.runtime()
+        def fail(query=""):
+            raise RuntimeError("simulated failure")
+        runtime.ns["_TOOL_REGISTRY"]["search_web"] = fail
+        result = runtime.create_run({"goal": "Research", "steps": [{"tool_name": "search_web"}]})
+        runtime._execute_run(result["run_id"])
+        run = runtime.store.get_run(result["run_id"])
+        self.assertEqual(run["status"], "failed")
+        self.assertEqual(run["steps"][0]["status"], "failed")
+        self.assertIn("simulated failure", run["error"])
+
     def test_disabled_runtime_rejects_queue_requests(self):
         os.environ["JARVIS_AUTONOMY_ENABLED"] = "0"
         runtime = self.runtime()
