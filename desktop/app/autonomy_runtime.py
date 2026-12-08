@@ -161,7 +161,7 @@ class AutonomyRuntime:
         return {"run_id": run_id, "status": "queued", "execution_started": False, "profile": profile}
 
     @staticmethod
-    def _parse_json(raw: str) -> dict:
+    def _parse_object(raw: str) -> dict:
         cleaned = raw.strip()
         if cleaned.startswith("```"):
             lines = cleaned.splitlines()
@@ -169,7 +169,14 @@ class AutonomyRuntime:
             if lines and lines[-1].strip() == "```": lines = lines[:-1]
             cleaned = "\n".join(lines).strip()
         data = json.loads(cleaned)
-        if not isinstance(data, dict) or not isinstance(data.get("steps"), list):
+        if not isinstance(data, dict):
+            raise ValueError("Planner response must be a JSON object.")
+        return data
+
+    @staticmethod
+    def _parse_json(raw: str) -> dict:
+        data = AutonomyRuntime._parse_object(raw)
+        if not isinstance(data.get("steps"), list):
             raise ValueError("Planner response must contain a steps array.")
         return data
 
@@ -215,7 +222,7 @@ class AutonomyRuntime:
              json.dumps(inventory[:300], ensure_ascii=False)},
         ]
         try:
-            scout = self._parse_json(self.model_router.complete(
+            scout = self._parse_object(self.model_router.complete(
                 scout_messages, task="coder", temperature=0.1, max_tokens=1000))
             selected = scout.get("files_to_read") or []
             if not isinstance(selected, list): raise ValueError("Scout files_to_read must be an array.")
