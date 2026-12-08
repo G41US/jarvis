@@ -231,3 +231,23 @@ JARVIS to enable plan intake. **This does not enable execution**: queued plans a
 persisted for inspection, and `execution_available` remains false until the
 worker, governor-enforced per-step execution, verification and cancellation path
 are complete. No existing conversational tool path is changed.
+
+
+## Read-only worker implementation update (2026-12-08)
+
+The staged runtime now includes a single background worker. When
+`JARVIS_AUTONOMY_ENABLED=1`, it starts with the FastAPI application and:
+
+1. Picks up durable queued runs in order.
+2. Re-checks the deterministic governor immediately before each step.
+3. Executes only `search_web`, `news_headlines` and `wikipedia` from the existing
+   tool registry. Arbitrary `fetch_page` URLs are intentionally excluded from
+   unattended execution until SSRF protections are added.
+4. Checkpoints each step result and writes audit events.
+5. Stops a run on tool failure, budget exhaustion or operator cancellation.
+6. Marks interrupted runs paused at shutdown and re-queues them on the next
+   startup, so completed checkpoints are not repeated.
+
+Operator endpoints now also include
+`POST /autonomy/runs/{run_id}/cancel`. This remains a bounded research-only
+execution profile; it is not yet a general PC automation or coding agent.
