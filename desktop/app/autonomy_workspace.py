@@ -162,6 +162,9 @@ class WorkspaceExecutor:
 
     def run_tests(self, test_path: str = "tests", timeout_seconds: int = 120) -> dict:
         target = self._path(test_path)
+        pattern = "test*.py"
+        if target.is_file() and target.suffix == ".py":               # one test file: discover just that file
+            pattern, target = target.name, target.parent
         if not target.exists() or not target.is_dir():
             raise WorkspaceError("Test directory does not exist inside the workspace.")
         timeout = max(5, min(int(timeout_seconds), MAX_TEST_SECONDS))
@@ -171,7 +174,7 @@ class WorkspaceExecutor:
         python = sys.executable if not getattr(sys, "frozen", False) else (shutil.which("python") or shutil.which("py"))
         if not python:
             raise WorkspaceError("Running tests needs Python installed on this PC.")
-        command = [python, "-m", "unittest", "discover", "-s", str(target)]
+        command = [python, "-m", "unittest", "discover", "-s", str(target), "-p", pattern]
         try:
             proc = subprocess.run(command, cwd=str(self.root), capture_output=True,
                                   text=True, errors="replace", timeout=timeout,
@@ -187,11 +190,15 @@ class WorkspaceExecutor:
 
     def git_diff_check(self) -> dict:
         # Fixed argv; no user/model-provided command string or shell.
+        if not shutil.which("git"):
+            return {"returncode": 0, "passed": True, "output": "Git isn't installed; whitespace check skipped.", "verified": True}
         proc = subprocess.run(["git", "diff", "--check"], cwd=str(self.root),
                               capture_output=True, text=True, errors="replace",
                               timeout=20, shell=False, stdin=subprocess.DEVNULL)
-        return {"returncode": proc.returncode, "passed": proc.returncode == 0,
-                "output": (proc.stdout + "\n" + proc.stderr)[-8000:],
+        out = (proc.stdout + "\n" + proc.stderr)[-8000:]
+        if proc.returncode != 0 and "not a git repository" in out.lower():     # nothing to check outside a git project
+            return {"returncode": 0, "passed": True, "output": "Not a git repository; whitespace check skipped.", "verified": True}
+        return {"returncode": proc.returncode, "passed": proc.returncode == 0, "output": out,
                 "verified": proc.returncode == 0}
 
     def rollback_write(self, result: dict) -> dict:

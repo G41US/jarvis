@@ -42,5 +42,30 @@ class ResearchRunTests(unittest.TestCase):
         self.assertFalse(rt._execute_tool("search_web", {"query": "x"})["verified"])
 
 
+class WorkspaceAskTests(unittest.TestCase):
+    def test_file_change_waits_for_approval_by_default_and_one_test_file_runs(self):
+        d = tempfile.mkdtemp(); ws = os.path.join(d, "proj"); os.makedirs(os.path.join(ws, "tests"))
+        open(os.path.join(ws, "calc.py"), "w").write("def two():\n    return 3\n")
+        open(os.path.join(ws, "tests", "test_calc.py"), "w").write(
+            "import os, sys, unittest\nsys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))\n"
+            "from calc import two\nclass T(unittest.TestCase):\n    def test_two(self): self.assertEqual(two(), 2)\n")
+        rt = AutonomyRuntime({"DB_PATH": os.path.join(d, "j.db"),
+                              "CONFIG": {"autonomy_enabled": True, "autonomy_workspace": ws}})
+        q = rt.create_run({"goal": "fix two", "steps": [
+            {"tool_name": "workspace_write_file", "arguments": {"path": "calc.py", "text": "def two():\n    return 2\n"}},
+            {"tool_name": "workspace_run_tests", "arguments": {"test_path": "tests/test_calc.py"}}]}, "workspace")
+        rt._execute_run(q["run_id"])
+        self.assertEqual(rt.store.get_run(q["run_id"])["status"], "waiting_approval")
+        self.assertIn("return 3", open(os.path.join(ws, "calc.py")).read())             # nothing written before the yes
+        for _ in range(2):                                                                # approve the write, then the test run
+            a = rt.pending_approvals()[0]; rt.resolve_approval(a["approval_id"], True); rt._execute_run(q["run_id"])
+        self.assertEqual(rt.store.get_run(q["run_id"])["status"], "completed")
+        self.assertIn("return 2", open(os.path.join(ws, "calc.py")).read())
+
+    def test_diff_check_outside_git_is_skipped(self):
+        from autonomy_workspace import WorkspaceExecutor
+        self.assertTrue(WorkspaceExecutor(tempfile.mkdtemp()).git_diff_check()["passed"])
+
+
 if __name__ == "__main__":
     unittest.main()

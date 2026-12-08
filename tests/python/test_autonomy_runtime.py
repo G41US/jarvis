@@ -20,6 +20,8 @@ class AutonomyRuntimeTests(unittest.TestCase):
         os.makedirs(os.path.join(self.workspace, "tests"))
         os.environ["JARVIS_AUTONOMY_ENABLED"] = "1"
         os.environ["JARVIS_AUTONOMY_WORKSPACE"] = self.workspace
+        self.old_auto = os.environ.get("JARVIS_AUTONOMY_AUTO_WRITE")
+        os.environ["JARVIS_AUTONOMY_AUTO_WRITE"] = "1"      # these tests are about the write mechanics, not the asking
 
     def tearDown(self):
         if self.old_enabled is None:
@@ -30,6 +32,10 @@ class AutonomyRuntimeTests(unittest.TestCase):
             os.environ.pop("JARVIS_AUTONOMY_WORKSPACE", None)
         else:
             os.environ["JARVIS_AUTONOMY_WORKSPACE"] = self.old_workspace
+        if self.old_auto is None:
+            os.environ.pop("JARVIS_AUTONOMY_AUTO_WRITE", None)
+        else:
+            os.environ["JARVIS_AUTONOMY_AUTO_WRITE"] = self.old_auto
         self.tmp.cleanup()
 
     def runtime(self):

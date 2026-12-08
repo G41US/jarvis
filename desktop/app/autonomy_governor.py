@@ -141,6 +141,8 @@ class AutonomyGovernor:
             return PolicyDecision(True, False, "Read/draft action allowed.", digest)
 
         if action_class == ActionClass.WORKSPACE_WRITE:
+            if getattr(self, "ask_before_writes", False):         # the PC app asks before every file change unless told not to
+                return self._approval_decision(digest, approval)
             if self._workspace_ok(args, workspace):
                 return PolicyDecision(True, False, "Write is confined to an approved workspace.", digest)
             return self._approval_decision(digest, approval)

@@ -51,6 +51,8 @@ class AutonomyRuntime:
             max_steps=int(os.environ.get("JARVIS_AUTONOMY_MAX_STEPS", "20")),
             max_runtime_seconds=int(os.environ.get("JARVIS_AUTONOMY_MAX_SECONDS", "600")),
         )
+        auto = str(os.environ.get("JARVIS_AUTONOMY_AUTO_WRITE") or cfg.get("autonomy_auto_write") or "").strip().lower() in {"1", "true", "yes"}
+        self.governor.ask_before_writes = not auto
 
     def workspace(self) -> WorkspaceExecutor:
         if not self.workspace_root:
