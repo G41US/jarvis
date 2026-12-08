@@ -517,8 +517,6 @@ def install(namespace: dict[str, Any]) -> None:
     app = namespace["app"]
     runtime = AutonomyRuntime(namespace)
     namespace["_AUTONOMY_RUNTIME"] = runtime
-    app.add_event_handler("startup", runtime.start)
-    app.add_event_handler("shutdown", runtime.stop)
     from fastapi import HTTPException
 
     @app.get("/autonomy/status")
