@@ -143,7 +143,7 @@ class AutonomyRuntime:
                 lines = lines[1:] if lines else lines
                 if lines and lines[-1].strip() == "```":
                     lines = lines[:-1]
-                cleaned = "\\n".join(lines).strip()
+                cleaned = "\n".join(lines).strip()
             proposed = json.loads(cleaned)
             if not isinstance(proposed, dict) or not isinstance(proposed.get("steps"), list):
                 raise ValueError("Planner response must contain a steps array.")
