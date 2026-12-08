@@ -1,0 +1,72 @@
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "desktop", "app"))
+
+from autonomy_runtime import AutonomyRuntime
+from fastapi import HTTPException
+
+
+class AutonomyRuntimeTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = os.path.join(self.tmp.name, "jarvis.db")
+        self.old_enabled = os.environ.get("JARVIS_AUTONOMY_ENABLED")
+        os.environ["JARVIS_AUTONOMY_ENABLED"] = "1"
+
+    def tearDown(self):
+        if self.old_enabled is None:
+            os.environ.pop("JARVIS_AUTONOMY_ENABLED", None)
+        else:
+            os.environ["JARVIS_AUTONOMY_ENABLED"] = self.old_enabled
+        self.tmp.cleanup()
+
+    def runtime(self):
+        return AutonomyRuntime({
+            "DB_PATH": self.db,
+            "_TOOL_REGISTRY": {
+                "search_web": lambda query="": "ok",
+                "use_computer": lambda **kwargs: "not allowed",
+            },
+        })
+
+    def test_create_run_persists_only_allowlisted_read_tools(self):
+        runtime = self.runtime()
+        result = runtime.create_run({
+            "goal": "Research a topic",
+            "steps": [{"tool_name": "search_web", "arguments": {"query": "example"}}],
+            "success_criteria": ["Find reliable sources"],
+        })
+        run = runtime.store.get_run(result["run_id"])
+        self.assertEqual(result["status"], "queued")
+        self.assertFalse(result["execution_started"])
+        self.assertEqual(run["status"], "queued")
+        self.assertEqual(run["steps"][0]["payload"]["action_class"], "read")
+
+    def test_unknown_or_side_effecting_tools_are_rejected(self):
+        runtime = self.runtime()
+        with self.assertRaises(HTTPException) as caught:
+            runtime.create_run({"goal": "Do something", "steps": [{"tool_name": "use_computer"}]})
+        self.assertEqual(caught.exception.status_code, 422)
+
+    def test_disabled_runtime_rejects_queue_requests(self):
+        os.environ["JARVIS_AUTONOMY_ENABLED"] = "0"
+        runtime = self.runtime()
+        with self.assertRaises(HTTPException) as caught:
+            runtime.create_run({"goal": "Research", "steps": [{"tool_name": "search_web"}]})
+        self.assertEqual(caught.exception.status_code, 409)
+
+    def test_pause_blocks_new_runs_and_resume_restores_intake(self):
+        runtime = self.runtime()
+        runtime.set_paused(True)
+        with self.assertRaises(HTTPException):
+            runtime.create_run({"goal": "Research", "steps": [{"tool_name": "search_web"}]})
+        self.assertTrue(runtime.set_paused(False)["paused"] is False)
+        result = runtime.create_run({"goal": "Research", "steps": [{"tool_name": "search_web"}]})
+        self.assertEqual(result["status"], "queued")
+
+
+if __name__ == "__main__":
+    unittest.main()
