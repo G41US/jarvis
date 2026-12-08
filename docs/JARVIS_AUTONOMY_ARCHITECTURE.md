@@ -214,3 +214,20 @@ The first code slice should be deliberately small:
 5. Do not change `mind.py`, `pc_control.py`, existing tool behavior, model defaults, or UI until the new contracts are proven.
 
 This sequence reduces regression risk and gives JARVIS a secure execution foundation before granting it longer-running autonomy.
+
+
+## Current implementation update (2026-12-08)
+
+The first control-plane integration now lives in `desktop/app/autonomy_runtime.py`
+and is registered by `desktop/app/server.py`. It provides local API endpoints:
+
+- `GET /autonomy/status` — feature flag, pause state, and currently allowlisted read tools.
+- `GET /autonomy/runs` and `GET /autonomy/runs/{run_id}` — durable queue inspection.
+- `POST /autonomy/runs` — persist a proposed plan after strict read-only tool allowlisting.
+- `POST /autonomy/pause` — pause or resume intake.
+
+The runtime is disabled by default. Set `JARVIS_AUTONOMY_ENABLED=1` and restart
+JARVIS to enable plan intake. **This does not enable execution**: queued plans are
+persisted for inspection, and `execution_available` remains false until the
+worker, governor-enforced per-step execution, verification and cancellation path
+are complete. No existing conversational tool path is changed.
