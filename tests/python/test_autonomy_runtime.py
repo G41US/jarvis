@@ -80,6 +80,32 @@ class AutonomyRuntimeTests(unittest.TestCase):
         self.assertEqual(run["steps"][0]["status"], "failed")
         self.assertIn("simulated failure", run["error"])
 
+
+    def test_model_planner_creates_only_allowlisted_read_only_run(self):
+        runtime = self.runtime()
+        class FakeRouter:
+            provider = "test"
+            def complete(self, messages, **kwargs):
+                return '{"summary":"Search for a topic","steps":[{"tool_name":"search_web","arguments":{"query":"topic"}}]}'
+            def status(self):
+                return {"preference": "test"}
+        runtime.model_router = FakeRouter()
+        result = runtime.plan_goal("Research this topic")
+        self.assertEqual(result["status"], "queued")
+        self.assertEqual(result["plan_summary"], "Search for a topic")
+        run = runtime.store.get_run(result["run_id"])
+        self.assertEqual(run["steps"][0]["payload"]["tool_name"], "search_web")
+
+    def test_model_planner_cannot_smuggle_unapproved_tool(self):
+        runtime = self.runtime()
+        class FakeRouter:
+            provider = "test"
+            def complete(self, messages, **kwargs):
+                return '{"steps":[{"tool_name":"use_computer","arguments":{}}]}'
+        runtime.model_router = FakeRouter()
+        with self.assertRaises(AutonomyRequestError):
+            runtime.plan_goal("Do something on my PC")
+
     def test_disabled_runtime_rejects_queue_requests(self):
         os.environ["JARVIS_AUTONOMY_ENABLED"] = "0"
         runtime = self.runtime()
