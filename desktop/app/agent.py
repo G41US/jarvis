@@ -146,9 +146,10 @@ def install(ns):
         return task
 
     @ns["tool"]("do_task",
-                "Do anything he asks that needs several steps or that no single tool does: you work it out yourself in the background, "
-                "step by step (web, files, apps, driving the screen), ask him before anything that changes something, and report back. "
-                "Use this instead of ever saying you can't do something.",
+                "Background job for requests that need a real sequence of actions you can't do yourself with a call or two, e.g. working "
+                "through an app or website on screen, or a chain of file changes. Slower than answering: never use it for lookups, questions, "
+                "recommendations or a single action (search, weather, places, news, open an app); call those tools directly. Use it instead "
+                "of saying you can't do something.",
                 {"goal": {"type": "string", "description": "what he wants done, in his words"}}, ["goal"])
     def _do_task(goal=""):
         if not str(goal).strip(): return "What should I do?"
@@ -192,8 +193,9 @@ def install(ns):
         if isinstance(core, tuple): ns["_TOOL_CORE"] = core + ("do_task",)
         old_prompt = ns["_MIND"]["prompt"]
         ns["_MIND"]["prompt"] = lambda: old_prompt() + (
-            "\nDOING ANYTHING: if he asks for something that needs several steps, or that no single tool does, call do_task with his "
-            "request instead of saying you can't. It works in the background and asks him before changing anything.\n")
+            "\nDOING ANYTHING: answer and act directly with your own tools whenever a call or two does it (that's fast). Only when a "
+            "request needs a long chain of actions you can't do directly (working an app or site on screen, many file changes), or "
+            "you'd otherwise say you can't, call do_task with his request: it works in the background and reports back.\n")
     except Exception as e: print(f"[AGENT] prompt: {e}")
     ns["_AGENT"] = {"start": start, "tasks": tasks, "resolve": resolve}
     print("[AGENT] ready: do_task, approvals by voice or card")

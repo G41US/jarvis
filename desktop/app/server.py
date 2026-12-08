@@ -1802,9 +1802,19 @@ def _time_until(target_date: str):
         return f"{delta.days} days until {dt.strftime('%B %d')}."
     except Exception: return f"I couldn't parse that date."
 
-@tool("system_info", "Get CPU and RAM usage.")
+@tool("system_info", "Get CPU and RAM usage, and which programs are using the most CPU (for 'why is my PC slow', 'cool my CPU down').")
 def _system_info():
-    return f"CPU at {psutil.cpu_percent(interval=0.5)} percent, RAM at {psutil.virtual_memory().percent} percent."
+    procs = list(psutil.process_iter(["name"]))
+    for p in procs:
+        try: p.cpu_percent(None)                  # first reading primes the counter; the real one comes after the pause
+        except Exception: pass
+    total = psutil.cpu_percent(interval=0.6); use = {}
+    for p in procs:
+        try: n = (p.info.get("name") or "").removesuffix(".exe"); use[n] = use.get(n, 0) + p.cpu_percent(None) / psutil.cpu_count()
+        except Exception: pass
+    top = [f"{n} {v:.0f}%" for n, v in sorted(use.items(), key=lambda kv: -kv[1]) if v >= 1 and n not in ("System Idle Process", "Idle")][:5]
+    return (f"CPU at {total} percent, RAM at {psutil.virtual_memory().percent} percent."
+            + (f" Using the most CPU: {', '.join(top)}." if top else ""))
 
 @tool("get_weather", "Get current weather.", {"city": {"type": "string"}}, ["city"])
 def _get_weather(city: str):
@@ -3335,21 +3345,6 @@ STT_PROMPT = ("Hey Jarvis. X-ray mirror, measure my pulse, posture, Gesture mode
 _GESTURE_HEARD = re.compile(r"\b(?:just|jess|jester|gesture|gestures|justice|jest|chester|jarvis|chess)[,.]?\s+(?:(?:show|your|no|sure|chair|ya|you)\s+)?(?:mode|mood|mod|mold|moat)\b"
                             r"|\b(?:just|jarvis)[,.]?\s+show[.!?]?$", re.I)
 _STT_PROMPT_NORM = re.sub(r"[^a-z ]", "", STT_PROMPT.lower())
-_STT_NAMES = {"at": 0, "text": ""}
-def _stt_prompt():
-    """STT_PROMPT plus the names he actually uses (people he's introduced, names in what Jarvis remembers), so Whisper writes
-    "Gaius" and not "guys". Refreshed once a minute."""
-    if time.time() - _STT_NAMES["at"] > 60:
-        names = []
-        try: names += [n for _, n, _ in db_list_faces() if n]
-        except Exception: pass
-        for fact in db_get_memories(60):          # capitalised words that aren't the first of a sentence: names, places, apps
-            names += re.findall(r"(?<![.!?]\s)(?<!^)\b([A-Z][a-z]{2,})\b", fact)
-        seen, keep = set(), []
-        for n in names:
-            if n.lower() not in seen and n.lower() not in _STT_PROMPT_NORM: seen.add(n.lower()); keep.append(n)
-        _STT_NAMES.update(at=time.time(), text=(" Names: " + ", ".join(keep[:30]) + ".") if keep else "")
-    return STT_PROMPT + _STT_NAMES["text"]
 
 def _normalize_pcm(a, target=0.7, max_gain=20.0):
     """Bring a quiet utterance up to a healthy level before transcribing, so nobody has to shout."""
@@ -3418,7 +3413,7 @@ def _stt_groq(a_f32):
             try: cl = groq_client.with_options(timeout=timeout, max_retries=0)
             except Exception: pass
             r = cl.audio.transcriptions.create(file=upload, model=GROQ_STT_MODEL,
-                                               language="en", prompt=_stt_prompt(), response_format="verbose_json", temperature=0.0)
+                                               language="en", prompt=STT_PROMPT, response_format="verbose_json", temperature=0.0)
             text = (getattr(r, "text", None) or "").strip()
             return "" if _stt_unsure(r, text) else text
         except Exception as e:
@@ -3447,7 +3442,7 @@ def transcribe_audio(a_f32):
     t0 = time.time()
     text = _stt_groq(a_f32); src = "groq"
     if text is None: text = _stt_local(a_f32); src = "local"
-    if text and len(text) > 25 and re.sub(r"[^a-z ]", "", text.lower()) in re.sub(r"[^a-z ]", "", _stt_prompt().lower()): text = ""   # prompt echoed on silence
+    if text and len(text) > 25 and re.sub(r"[^a-z ]", "", text.lower()) in _STT_PROMPT_NORM: text = ""   # prompt echoed on silence
     if text:
         text = _GESTURE_HEARD.sub("gesture mode", text)
         text = re.sub(r"^(?:don'?t know|so no|turn of|tone off|done off|turn off)[,.]?\s+gesture mode", "Turn off gesture mode", text, flags=re.I)

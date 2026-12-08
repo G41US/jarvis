@@ -1190,7 +1190,8 @@ function updateScanFace(S, dt, t) {
   S.mat.opacity = S.fade * avatarAlphaForScan();
   if (avatarModel) avatarModel.visible = false;
 }
-function avatarAlphaForScan() { return window.__jvFaceOff ? 0 : 1; }
+let faceDimA = 1;           // a card opened full size, or the wall of cards: the face steps back and dims, it never vanishes
+function avatarAlphaForScan() { faceDimA += ((window.__jvFaceDim ? 0.2 : 1) - faceDimA) * 0.08; return window.__jvFaceOff ? 0 : faceDimA; }
 window.__jvScanUpdate = null;
 (function loadScanFace() {
   const ktx = new KTX2Loader().setTranscoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/basis/').detectSupport(renderer);
@@ -1383,7 +1384,7 @@ function animate() {
   particleMat.opacity = 0.38 + burst * 0.32; particleMat.size = 0.045 * (1 + burst * 0.7);
   diagTimer += dt;
   if (diagTimer > 0.1) { diagTimer = 0; document.getElementById('d-speak').textContent = speakingAmount.toFixed(2); }
-  dotFx.tick();
+  try { dotFx.tick(); } catch (e) { console.warn('[DOTS]', e); }    // an effect can never stop the face being drawn
   composer.render();
   requestAnimationFrame(animate);
 }

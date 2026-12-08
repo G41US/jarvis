@@ -39,7 +39,6 @@ document.head.appendChild(el('style', null, `
     font: 600 12px/1 'Saira', system-ui, sans-serif; letter-spacing: .16em; text-transform: uppercase; color: #1a1006;
     background: rgba(245,201,122,.92); padding: 6px 10px; border-radius: 999px; box-shadow: 0 0 18px rgba(245,201,122,.6); }
   #pc-gtoast.on { opacity: 1; }
-  body.pc-holo-cover #three { opacity: 0 !important; }     /* only a card opened full size or the wall hides the face */
   #hud::before { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .9s var(--ease);
     background: linear-gradient(180deg, rgba(0, 0, 0, .62) 0, rgba(0, 0, 0, 0) 190px), linear-gradient(0deg, rgba(0, 0, 0, .6) 0, rgba(0, 0, 0, 0) 170px); }
   body.pc-globe-on #hud::before { opacity: 1; }
@@ -611,7 +610,7 @@ const globe = (() => {
     hide() {
       if (!running) return;
       if (detail.on) leaveMap(false);
-      canvas.classList.remove('on'); document.body.classList.remove('pc-globe-on'); window.__jvFaceOff = !!(window.__jvHolo && window.__jvHolo.hidesFace);
+      canvas.classList.remove('on'); document.body.classList.remove('pc-globe-on'); window.__jvFaceOff = false;
       if (cardKind === 'globe') hideCard();
       labels.forEach(l => l.el.style.opacity = 0); pool.forEach(e => e.style.opacity = 0);
       setTimeout(() => { if (!canvas.classList.contains('on')) { running = false; clearLayer(); dropPatch(); spin = true; fly = null; dist = HOME; } }, 900);
@@ -667,9 +666,12 @@ const holo = (() => {
       float edge = vUv.y + (n(vUv * 14.0) - 0.5) * 0.2, th = uReveal * 1.3 - 0.12;
       if (edge > th) discard;
       float band = smoothstep(0.1, 0.0, th - edge) * (1.0 - step(0.999, uReveal));
+      vec2 cell = fract(vUv * vec2(70.0, 56.0)) - 0.5; band *= smoothstep(0.32, 0.12, length(cell));   // it builds in out of gold dots, like the face
       float scan = 0.035 * sin(vUv.y * 240.0 - uTime * 5.0);
-      vec3 col = c.rgb * (1.0 + scan + uGlow * 0.22) + vec3(1.0, 0.8, 0.45) * band * 1.8;
-      gl_FragColor = vec4(col, clamp(c.a + band * 0.9, 0.0, 1.0) * uOpacity);
+      float sweep = smoothstep(0.014, 0.0, abs(vUv.y - (1.0 - fract(uTime * 0.22)))) * c.a;              // a line of light passes over every few seconds
+      float flick = 0.97 + 0.03 * sin(uTime * 37.0 + vUv.y * 9.0);
+      vec3 col = c.rgb * (1.0 + scan + uGlow * 0.22) + vec3(1.0, 0.8, 0.45) * (band * 1.8 + sweep * 0.5);
+      gl_FragColor = vec4(col, clamp(c.a + band * 0.9, 0.0, 1.0) * uOpacity * flick);
     }`;
   function glowTex(kind) {
     const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = c.height = 256;
@@ -763,9 +765,23 @@ const holo = (() => {
     c.width = Math.round(W * RES); c.height = Math.round(H * RES); const x = c.getContext('2d'), pad = 14, L = pad + 30;
     x.setTransform(RES, 0, 0, RES, 0, 0); x.clearRect(0, 0, W, H);
     const fit = (t, w) => { t = String(t || ''); if (x.measureText(t).width <= w) return t; while (t.length > 1 && x.measureText(t + '…').width > w) t = t.slice(0, -1); return t.trimEnd() + '…'; };
-    const grd = x.createLinearGradient(0, 0, 0, H); grd.addColorStop(0, 'rgba(46,30,14,.9)'); grd.addColorStop(1, 'rgba(14,9,4,.94)');
-    x.beginPath(); x.roundRect(pad, pad, W - pad * 2, H - pad * 2, 26); x.fillStyle = grd; x.fill();
-    x.lineWidth = 3; x.strokeStyle = it.data.tone === 'warn' ? 'rgba(255,154,61,.85)' : 'rgba(245,201,122,.75)'; x.stroke();
+    // holographic glass: see-through amber, a faint dot grid, light from the top edge, a thin outline and bright corner brackets
+    const tone = it.data.tone === 'warn' ? '255,154,61' : '245,201,122', R = W - pad, B = H - pad, cb = 30;
+    const grd = x.createLinearGradient(0, pad, 0, B); grd.addColorStop(0, 'rgba(40,26,10,.74)'); grd.addColorStop(1, 'rgba(10,7,3,.84)');
+    x.beginPath(); x.roundRect(pad, pad, W - pad * 2, H - pad * 2, 10); x.fillStyle = grd; x.fill();
+    x.save(); x.clip();
+    x.fillStyle = `rgba(${tone},.08)`; for (let gy = pad + 10; gy < B; gy += 16) for (let gx = pad + 10; gx < R; gx += 16) x.fillRect(gx, gy, 1.6, 1.6);
+    const topLight = x.createRadialGradient(W / 2, pad, 0, W / 2, pad, W * 0.7); topLight.addColorStop(0, `rgba(${tone},.16)`); topLight.addColorStop(1, "rgba(0,0,0,0)");
+    x.fillStyle = topLight; x.fillRect(0, 0, W, H); x.restore();
+    x.lineWidth = 1.5; x.strokeStyle = `rgba(${tone},.32)`; x.stroke();
+    x.lineWidth = 4; x.lineCap = 'round'; x.strokeStyle = `rgba(${tone},.95)`; x.beginPath();
+    x.moveTo(pad, pad + cb); x.lineTo(pad, pad); x.lineTo(pad + cb, pad);   x.moveTo(R - cb, pad); x.lineTo(R, pad); x.lineTo(R, pad + cb);
+    x.moveTo(R, B - cb); x.lineTo(R, B); x.lineTo(R - cb, B);               x.moveTo(pad + cb, B); x.lineTo(pad, B); x.lineTo(pad, B - cb);
+    x.stroke(); x.lineCap = 'butt';
+    x.fillStyle = `rgba(${tone},.6)`; for (let tx = pad + cb + 16, k = 0; tx < R - cb - 16; tx += 12, k++) x.fillRect(tx, pad - 1.5, k % 5 ? 2 : 7, 3);   // instrument ticks
+    x.fillStyle = `rgba(${tone},.22)`; for (let ty = pad + cb + 12; ty < B - cb - 12; ty += 9) x.fillRect(pad + 7, ty, 3, 5);              // a segmented rail down the left edge
+    x.font = "500 11px 'JetBrains Mono', monospace"; x.fillStyle = `rgba(${tone},.45)`; x.textAlign = 'right';
+    x.fillText(`JRV // ${String(it.i + 1).padStart(2, '0')} // ${new Date().toTimeString().slice(0, 5)}`, R - cb - 8, B - 9); x.textAlign = 'left';
     const small = (t, y, col = '#d9b46e') => { x.font = "600 17px Saira, system-ui, sans-serif"; x.fillStyle = col; x.fillText(fit(String(t || '').toUpperCase(), W - L - 90), L, y); };
     if (k === 'video') {        // a live station: its picture (the player sits over it when it's in front), the name, LIVE
       x.save(); x.beginPath(); x.roundRect(VID.x, VID.y, VID.w, VID.h, 16); x.clip(); x.fillStyle = '#000'; x.fillRect(VID.x, VID.y, VID.w, VID.h);
@@ -806,7 +822,11 @@ const holo = (() => {
       if (ser.length > 1) {
         const lo = Math.min(...ser), hi = Math.max(...ser), gx = L, gw = W - L * 2, gy = H - pad - 40, gh = 48;
         x.beginPath(); ser.forEach((v, i) => { const px = gx + gw * i / (ser.length - 1), py = gy - (hi > lo ? (v - lo) / (hi - lo) : 0.5) * gh; i ? x.lineTo(px, py) : x.moveTo(px, py); });
-        x.strokeStyle = it.data.tone === 'down' ? '#ff9a7a' : it.data.tone === 'up' ? '#9fdc9a' : '#f5c97a'; x.lineWidth = 3; x.lineJoin = 'round'; x.stroke();
+        const lc = it.data.tone === 'down' ? '#ff9a7a' : it.data.tone === 'up' ? '#9fdc9a' : '#f5c97a';
+        x.strokeStyle = lc; x.lineWidth = 3; x.lineJoin = 'round'; x.stroke();
+        x.lineTo(gx + gw, gy); x.lineTo(gx, gy); x.closePath();                     // a glow under the line, and a dot on every reading
+        const fillG = x.createLinearGradient(0, gy - gh, 0, gy); fillG.addColorStop(0, lc + '55'); fillG.addColorStop(1, lc + '00'); x.fillStyle = fillG; x.fill();
+        x.fillStyle = lc; ser.forEach((v, i) => { x.beginPath(); x.arc(gx + gw * i / (ser.length - 1), gy - (hi > lo ? (v - lo) / (hi - lo) : 0.5) * gh, 4, 0, 7); x.fill(); });
       }
     } else if (k === 'list') {
       x.font = "600 32px Saira, system-ui, sans-serif"; x.fillStyle = it.data.tone === 'warn' ? '#ffb070' : '#fff6e8';
@@ -920,7 +940,7 @@ const holo = (() => {
     window.__jvHoloActive = on || head.on;
     document.body.classList.toggle('pc-holo-on', on);
     canvas.classList.toggle('live', on);
-    window.__jvFaceOff = !!(on && hidesFace()) || (window.__jvGlobe && window.__jvGlobe.on);
+    window.__jvFaceOff = !!(window.__jvGlobe && window.__jvGlobe.on); window.__jvFaceDim = !!(on && hidesFace());
     document.body.classList.toggle('pc-holo-cover', !!(on && hidesFace()));
     if ((on || head.on || wave.userData.t0) && !running) { running = true; clock.getDelta(); requestAnimationFrame(frame); }
   }
@@ -1037,7 +1057,7 @@ const holo = (() => {
     const ringVel = Math.abs(ring - ringPrev) / Math.max(dt, 1e-3); ringPrev = ring;
 
     const showOrb = (items.length > 0 || wave.userData.t0) && !(window.__jvGlobe && window.__jvGlobe.on) && !(layout === 'arc' && !hidesFace() && now > launchAt + 1300 && !wave.userData.t0);
-    if (!(window.__jvGlobe && window.__jvGlobe.on) && !(window.__jvDesk && window.__jvDesk.on)) window.__jvFaceOff = hidesFace();
+    window.__jvFaceDim = hidesFace();
     document.body.classList.toggle('pc-holo-cover', hidesFace());
     orb.visible = showOrb;
     const u = orb.material.uniforms, charge = items.length && now < launchAt ? 1 - (launchAt - now) / 450 : 0;
@@ -1435,7 +1455,7 @@ const feeds = (() => {
     if (!wall.classList.contains('on')) return;
     wall.classList.remove('show'); closeAll.classList.remove('on');
     setTimeout(() => { if (!wall.classList.contains('show')) { wall.classList.remove('on'); wall.innerHTML = ''; list = []; } }, 500);
-    window.__jvFaceOff = !!((window.__jvGlobe && window.__jvGlobe.on) || (window.__jvHolo && window.__jvHolo.hidesFace));
+    window.__jvFaceOff = !!(window.__jvGlobe && window.__jvGlobe.on);
   }
   closeAll.onclick = close;
   addEventListener('resize', layout);
