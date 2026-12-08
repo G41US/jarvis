@@ -167,7 +167,11 @@ class WorkspaceExecutor:
         timeout = max(5, min(int(timeout_seconds), MAX_TEST_SECONDS))
         # This is the only test command exposed. It runs project code, so the
         # autonomy governor requires a one-time operator approval for this step.
-        command = [sys.executable, "-m", "unittest", "discover", "-s", str(target)]
+        # In the packaged app sys.executable is Jarvis.exe itself, so use the PC's own Python there.
+        python = sys.executable if not getattr(sys, "frozen", False) else (shutil.which("python") or shutil.which("py"))
+        if not python:
+            raise WorkspaceError("Running tests needs Python installed on this PC.")
+        command = [python, "-m", "unittest", "discover", "-s", str(target)]
         try:
             proc = subprocess.run(command, cwd=str(self.root), capture_output=True,
                                   text=True, errors="replace", timeout=timeout,

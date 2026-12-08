@@ -35,14 +35,15 @@ WORKSPACE_ACTIONS = {
 class AutonomyRuntime:
     def __init__(self, namespace: dict[str, Any]):
         self.ns = namespace
-        self.enabled = os.environ.get("JARVIS_AUTONOMY_ENABLED", "0").strip().lower() in {"1", "true", "yes"}
+        cfg = namespace.get("CONFIG") or {}     # the PC app has no easy env vars: config.json works too
+        self.enabled = str(os.environ.get("JARVIS_AUTONOMY_ENABLED") or cfg.get("autonomy_enabled") or "0").strip().lower() in {"1", "true", "yes"}
         self.paused = False
         self.lock = threading.RLock()
         self.stop_event = threading.Event()
         self.worker: threading.Thread | None = None
         self.store = AutonomyStore(namespace["DB_PATH"])
         self.model_router = AutonomyModelRouter(namespace)
-        self.workspace_root = os.environ.get("JARVIS_AUTONOMY_WORKSPACE", "").strip()
+        self.workspace_root = str(os.environ.get("JARVIS_AUTONOMY_WORKSPACE") or cfg.get("autonomy_workspace") or "").strip()
         self._workspace: WorkspaceExecutor | None = None
         self.governor = AutonomyGovernor(
             approved_workspaces=[self.workspace_root] if self.workspace_root else [],
