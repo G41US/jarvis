@@ -1869,6 +1869,7 @@ def _calculate(expression: str):
     except Exception: return "I couldn't evaluate that."
     return str(int(r)) if isinstance(r, float) and r.is_integer() and abs(r) < 1e15 else str(round(r, 10) if isinstance(r, float) else r)
 
+_APP_ALIASES = {"microsoft edge":"msedge","edge":"msedge","google chrome":"chrome","chrome":"chrome","firefox":"firefox","notepad":"notepad","calculator":"calc","calc":"calc","explorer":"explorer","file explorer":"explorer","vscode":"code","vs code":"code","cmd":"cmd","powershell":"powershell","paint":"mspaint","spotify":"spotify","discord":"discord","steam":"steam","task manager":"taskmgr"}
 @tool("open_app", "Open an application.", {"name": {"type": "string"}}, ["name"])
 def _open_app(name: str):
     system = platform.system(); key = name.lower().strip()
@@ -1882,7 +1883,7 @@ def _open_app(name: str):
                 if os.path.exists(p):
                     try: subprocess.Popen([p]); return f"Opened {name}."
                     except Exception: continue
-        aliases = {"microsoft edge":"msedge","edge":"msedge","google chrome":"chrome","chrome":"chrome","firefox":"firefox","notepad":"notepad","calculator":"calc","calc":"calc","explorer":"explorer","file explorer":"explorer","vscode":"code","vs code":"code","cmd":"cmd","powershell":"powershell","paint":"mspaint","spotify":"spotify","discord":"discord","steam":"steam","task manager":"taskmgr"}
+        aliases = _APP_ALIASES
         exe = aliases.get(key, key)
         resolved = shutil.which(exe)
         if resolved:
@@ -3334,6 +3335,21 @@ STT_PROMPT = ("Hey Jarvis. X-ray mirror, measure my pulse, posture, Gesture mode
 _GESTURE_HEARD = re.compile(r"\b(?:just|jess|jester|gesture|gestures|justice|jest|chester|jarvis|chess)[,.]?\s+(?:(?:show|your|no|sure|chair|ya|you)\s+)?(?:mode|mood|mod|mold|moat)\b"
                             r"|\b(?:just|jarvis)[,.]?\s+show[.!?]?$", re.I)
 _STT_PROMPT_NORM = re.sub(r"[^a-z ]", "", STT_PROMPT.lower())
+_STT_NAMES = {"at": 0, "text": ""}
+def _stt_prompt():
+    """STT_PROMPT plus the names he actually uses (people he's introduced, names in what Jarvis remembers), so Whisper writes
+    "Gaius" and not "guys". Refreshed once a minute."""
+    if time.time() - _STT_NAMES["at"] > 60:
+        names = []
+        try: names += [n for _, n, _ in db_list_faces() if n]
+        except Exception: pass
+        for fact in db_get_memories(60):          # capitalised words that aren't the first of a sentence: names, places, apps
+            names += re.findall(r"(?<![.!?]\s)(?<!^)\b([A-Z][a-z]{2,})\b", fact)
+        seen, keep = set(), []
+        for n in names:
+            if n.lower() not in seen and n.lower() not in _STT_PROMPT_NORM: seen.add(n.lower()); keep.append(n)
+        _STT_NAMES.update(at=time.time(), text=(" Names: " + ", ".join(keep[:30]) + ".") if keep else "")
+    return STT_PROMPT + _STT_NAMES["text"]
 
 def _normalize_pcm(a, target=0.7, max_gain=20.0):
     """Bring a quiet utterance up to a healthy level before transcribing, so nobody has to shout."""
@@ -3402,7 +3418,7 @@ def _stt_groq(a_f32):
             try: cl = groq_client.with_options(timeout=timeout, max_retries=0)
             except Exception: pass
             r = cl.audio.transcriptions.create(file=upload, model=GROQ_STT_MODEL,
-                                               language="en", prompt=STT_PROMPT, response_format="verbose_json", temperature=0.0)
+                                               language="en", prompt=_stt_prompt(), response_format="verbose_json", temperature=0.0)
             text = (getattr(r, "text", None) or "").strip()
             return "" if _stt_unsure(r, text) else text
         except Exception as e:
@@ -3431,7 +3447,7 @@ def transcribe_audio(a_f32):
     t0 = time.time()
     text = _stt_groq(a_f32); src = "groq"
     if text is None: text = _stt_local(a_f32); src = "local"
-    if text and len(text) > 25 and re.sub(r"[^a-z ]", "", text.lower()) in _STT_PROMPT_NORM: text = ""   # prompt echoed on silence
+    if text and len(text) > 25 and re.sub(r"[^a-z ]", "", text.lower()) in re.sub(r"[^a-z ]", "", _stt_prompt().lower()): text = ""   # prompt echoed on silence
     if text:
         text = _GESTURE_HEARD.sub("gesture mode", text)
         text = re.sub(r"^(?:don'?t know|so no|turn of|tone off|done off|turn off)[,.]?\s+gesture mode", "Turn off gesture mode", text, flags=re.I)
@@ -4132,6 +4148,44 @@ async def stream_chat(user_text: str):
         try:
             yield _sse({"type": "sentence", "text": f"Internal error: {type(e).__name__}"}); yield _sse({"type": "done"})
         except Exception: pass
+
+# ---- the everyday commands answered on the spot, Siri-style: no model call, so they're instant
+_Q_LEAD = re.compile(r"^(?:(?:hey |ok(?:ay)? )?jarvis|please|can you|could you|would you)[,\s]+", re.I)
+_Q_TIME = re.compile(r"^(?:what(?:'s| is) the time|what time is it|(?:tell me )?the time|time)(?: now| right now)?$", re.I)
+_Q_DATE = re.compile(r"^(?:what(?:'s| is) (?:the date|today(?:'s date)?)|what day is (?:it|today)|(?:today's )?date)(?: today)?$", re.I)
+_Q_OPEN = re.compile(r"^(?:open|launch)(?: up)?(?: the| my)? (.+?)(?: app)?$", re.I)
+_Q_VOL = re.compile(r"^(?:(?:turn|put) (?:the )?(?:volume|sound|it) (up|down)|(?:volume|sound) (up|down)|(mute|unmute)(?: (?:the )?(?:sound|volume|pc|computer))?"
+                    r"|(?:set )?(?:the )?volume (?:to |at )?(\d{1,3})(?: percent| %)?)$", re.I)
+_Q_MEDIA = re.compile(r"^(pause|resume|play|next song|next track|skip(?: (?:this|the) song)?|previous song|previous track|go back a song|stop the music)$", re.I)
+_Q_TIMER = re.compile(r"^(?:set )?(?:a )?timer (?:for )?(\d+|an?|one|two|three|five|ten|fifteen|twenty|thirty) (second|minute|hour)s?$"
+                      r"|^(?:set )?(?:a )?(\d+) (second|minute|hour) timer$", re.I)
+_Q_NUM = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "five": 5, "ten": 10, "fifteen": 15, "twenty": 20, "thirty": 30}
+
+def _quick_reply(text):
+    t = re.sub(r"[\s.!?,]+$", "", _Q_LEAD.sub("", (text or "").strip())).strip()
+    t = re.sub(r"[,\s]+(?:please|jarvis|thanks)$", "", t, flags=re.I)
+    if len(t) > 60: return None
+    if _Q_TIME.match(t): return time.strftime("It's %I:%M %p.").replace(" 0", " ").replace("It's 0", "It's ")
+    if _Q_DATE.match(t): return time.strftime("It's %A, %B ") + str(int(time.strftime("%d"))) + "."
+    run = lambda tool, **a: str(_exec_tool(tool, json.dumps(a)))
+    m = _Q_OPEN.match(t)
+    if m and m.group(1).lower() in _APP_ALIASES: return run("open_app", name=m.group(1))
+    m = _Q_VOL.match(t)
+    if m:
+        if m.group(4): return run("set_volume", action="set", level=min(100, int(m.group(4))))
+        return run("set_volume", action=(m.group(1) or m.group(2) or m.group(3)).lower())
+    m = _Q_MEDIA.match(t)
+    if m:
+        w = m.group(1).lower()
+        return run("media_control", action="stop" if w == "stop the music" else "next" if w.startswith(("next", "skip")) else
+                   "previous" if w.startswith(("previous", "go back")) else "play_pause")
+    m = _Q_TIMER.match(t)
+    if m:
+        n, unit = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+        n = int(n) if n.isdigit() else _Q_NUM[n.lower()]
+        return run("set_timer", seconds=n * {"second": 1, "minute": 60, "hour": 3600}[unit.lower()], label="timer")
+    return None
+_CHAT_HOOKS.append(_quick_reply)
 
 @app.post("/chat_stream")
 async def chat_stream(payload: dict):

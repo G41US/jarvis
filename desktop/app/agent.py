@@ -116,7 +116,7 @@ def install(ns):
                     if not isinstance(args, dict): args = {}
                     kind = classify(name)
                     if kind == "never": out = "That isn't allowed in a background task. Ask him to do it himself if it's needed."
-                    elif kind == "ask" and not ask(task, name, args):
+                    elif kind == "ask" and (ns.get("CONFIG") or {}).get("agent_ask_first", True) is not False and not ask(task, name, args):
                         out = "He said no (or didn't answer). Don't do this; find another way or stop and say why."
                     else:
                         q = ns["_QUIET"]; was = getattr(q, "on", False); q.on = kind == "safe"     # reads stay off the screen

@@ -73,6 +73,15 @@ class AgentTests(unittest.TestCase):
         self.assertTrue(wait_for(lambda: t["status"] in ("done", "failed")))
         self.assertEqual(ran, [])
 
+    def test_no_asking_when_he_turned_it_off(self):
+        ns, sent, ran, reg = make_ns([[("open_app", {"app": "Notepad"})], "Opened."])
+        ns["CONFIG"] = {"agent_ask_first": False}
+        reg["do_task"](goal="open notepad")
+        t = next(iter(ns["_AGENT"]["tasks"].values()))
+        self.assertTrue(wait_for(lambda: t["status"] == "done"))
+        self.assertEqual(ran, [("open_app", {"app": "Notepad"})])
+        self.assertFalse(any("May I" in m for m in sent))
+
     def test_hook_ignores_ordinary_chat(self):
         ns, *_ = make_ns([])
         self.assertIsNone(ns["_CHAT_HOOKS"][0]("yes, what's the weather"))   # nothing waiting: chat as normal
