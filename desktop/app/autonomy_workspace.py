@@ -97,32 +97,50 @@ class WorkspaceExecutor:
         if target.exists() and not target.is_file():
             raise WorkspaceError("Target exists and is not a regular file.")
         target.parent.mkdir(parents=True, exist_ok=True)
-        old = target.read_bytes() if target.exists() else None
+        data = text.encode("utf-8")
+        desired_sha = self._digest(data)
         backup = None
-        previous_exists = old is not None
+        previous_exists = target.exists()
+        previous_sha = self._digest(target.read_bytes()) if previous_exists else None
         manifest_path = None
         if backup_key:
             safe_key = hashlib.sha256(str(backup_key).encode("utf-8")).hexdigest()
             manifest_path = self.backup_root / (safe_key + ".json")
             if manifest_path.is_file():
                 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if manifest.get("desired_sha256") != desired_sha:
+                    raise WorkspaceError("Retry content differs from the original action; refusing to reuse its backup.")
                 previous_exists = bool(manifest.get("previous_exists"))
+                previous_sha = manifest.get("previous_sha256")
                 backup = self.backup_root / manifest["backup_name"] if manifest.get("backup_name") else None
+                if target.is_file() and self._digest(target.read_bytes()) == desired_sha:
+                    actual = target.read_bytes()
+                    return {"path": path, "sha256": desired_sha, "bytes": len(actual),
+                            "backup": str(backup.relative_to(self.root)) if backup else None,
+                            "previous_sha256": previous_sha, "previous_exists": previous_exists,
+                            "backup_key": backup_key, "verified": True, "recovered_existing_write": True}
+                if previous_exists:
+                    if not target.is_file() or self._digest(target.read_bytes()) != previous_sha:
+                        raise WorkspaceError("Workspace file changed after the interrupted write; refusing to overwrite external changes.")
+                elif target.exists():
+                    raise WorkspaceError("A file appeared after the interrupted write began; refusing to overwrite it.")
             else:
+                old = target.read_bytes() if target.exists() else None
+                previous_exists = old is not None
+                previous_sha = self._digest(old) if old is not None else None
                 backup_name = safe_key + ".bak" if old is not None else None
                 if old is not None:
                     backup = self.backup_root / backup_name
                     backup.write_bytes(old)
-                manifest = {"previous_exists": previous_exists, "backup_name": backup_name,
-                            "previous_sha256": self._digest(old) if old is not None else None}
+                manifest = {"previous_exists": previous_exists, "previous_sha256": previous_sha,
+                            "backup_name": backup_name, "desired_sha256": desired_sha}
                 temp_manifest = manifest_path.with_suffix(".tmp")
                 temp_manifest.write_text(json.dumps(manifest), encoding="utf-8")
                 os.replace(temp_manifest, manifest_path)
-        elif old is not None:
-            stamp = f"{int(time.time() * 1000)}-{self._digest(old)[:12]}"
+        elif previous_exists:
+            stamp = f"{int(time.time() * 1000)}-{previous_sha[:12]}"
             backup = self.backup_root / (stamp + ".bak")
-            backup.write_bytes(old)
-        data = text.encode("utf-8")
+            backup.write_bytes(target.read_bytes())
         fd, temp_name = tempfile.mkstemp(prefix=".jarvis-write-", dir=str(target.parent))
         try:
             with os.fdopen(fd, "wb") as f:
@@ -134,11 +152,10 @@ class WorkspaceExecutor:
         actual = target.read_bytes()
         if actual != data:
             raise WorkspaceError("Write verification failed: file bytes differ after atomic replacement.")
-        return {"path": path, "sha256": self._digest(actual), "bytes": len(actual),
+        return {"path": path, "sha256": desired_sha, "bytes": len(actual),
                 "backup": str(backup.relative_to(self.root)) if backup else None,
-                "previous_sha256": manifest.get("previous_sha256") if backup_key else (self._digest(old) if old is not None else None),
-                "previous_exists": previous_exists, "backup_key": backup_key,
-                "verified": True}
+                "previous_sha256": previous_sha, "previous_exists": previous_exists,
+                "backup_key": backup_key, "verified": True}
 
     def run_tests(self, test_path: str = "tests", timeout_seconds: int = 120) -> dict:
         target = self._path(test_path)
