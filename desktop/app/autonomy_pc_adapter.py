@@ -34,7 +34,11 @@ def install(namespace: dict[str, Any]) -> None:
             "stop_requested": bool(pc_state.get("stop")),
             "steps": int(pc_state.get("steps") or 0),
             "pending_approval": bool(pc_state.get("pending")),
-            "pending_action": (pc_state.get("pending") or {}).get("action") if pc_state.get("pending") else None,
+            "pending_action": ({
+                key: (pc_state.get("pending") or {}).get(key)
+                for key in ("action", "element", "text", "keys", "amount", "risky")
+                if key in (pc_state.get("pending") or {})
+            } if pc_state.get("pending") else None),
             "log": list(pc_state.get("log") or [])[-12:],
         }
 
