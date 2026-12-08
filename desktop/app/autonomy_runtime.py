@@ -87,6 +87,8 @@ class AutonomyRuntime:
             raise AutonomyRequestError(422, "Request body must be an object.")
         goal = str(payload.get("goal") or "").strip()
         raw_steps = payload.get("steps")
+        if profile not in {"read_only_research", "workspace"}:
+            raise AutonomyRequestError(422, "Unknown autonomy execution profile.")
         if not goal or len(goal) > 1200 or not isinstance(raw_steps, list) or not raw_steps:
             raise AutonomyRequestError(422, "Provide a goal and at least one proposed step.")
         if len(raw_steps) > self.governor.max_steps:
@@ -126,8 +128,20 @@ class AutonomyRuntime:
                 if name == "workspace_run_tests":
                     try: self.workspace()._path(str(args.get("test_path") or "tests"))
                     except WorkspaceError as exc: raise AutonomyRequestError(422, str(exc)) from exc
-                if name == "workspace_write_file" and not isinstance(args.get("text"), str):
-                    raise AutonomyRequestError(422, "workspace_write_file requires a text string.")
+                if name in ("workspace_read_file", "workspace_write_file") and not isinstance(args.get("path"), str):
+                    raise AutonomyRequestError(422, f"{name} requires a relative path string.")
+                if name == "workspace_write_file":
+                    if not isinstance(args.get("text"), str):
+                        raise AutonomyRequestError(422, "workspace_write_file requires a text string.")
+                    if len(args["text"].encode("utf-8")) > 1_000_000:
+                        raise AutonomyRequestError(422, "workspace_write_file content exceeds the 1 MB limit.")
+                if name == "workspace_run_tests":
+                    if "test_path" in args and not isinstance(args["test_path"], str):
+                        raise AutonomyRequestError(422, "test_path must be a relative string.")
+                    try: timeout_value = int(args.get("timeout_seconds", 120))
+                    except (TypeError, ValueError): raise AutonomyRequestError(422, "timeout_seconds must be an integer.")
+                    if timeout_value < 5 or timeout_value > 180:
+                        raise AutonomyRequestError(422, "timeout_seconds must be between 5 and 180.")
             # Never trust a model-supplied action_class; the server owns classification.
             steps.append(PlanStep(
                 step_id=step_id, tool_name=name, arguments=args, action_class=action,
@@ -316,6 +330,9 @@ class AutonomyRuntime:
     def start(self) -> None:
         if not self.enabled or (self.worker and self.worker.is_alive()): return
         self.stop_event.clear()
+        recovered = self.store.recover_interrupted_runs()
+        if recovered:
+            print(f"[AUTONOMY] recovered {recovered} interrupted run(s).")
         for item in self.store.list_runs(limit=100):
             if item["status"] == "paused":
                 self.store.update_run(item["run_id"], "queued", error=None)
