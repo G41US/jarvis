@@ -232,5 +232,20 @@ class AutonomyRuntimeTests(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.workspace, "src", "new_file.py")))
 
 
+    def test_interrupted_running_steps_are_recovered_as_pending_checkpoints(self):
+        runtime = self.runtime()
+        result = runtime.create_run({
+            "goal": "Recover after restart",
+            "steps": [{"tool_name": "search_web", "arguments": {"query": "topic"}}],
+        })
+        run_id = result["run_id"]
+        runtime.store.update_run(run_id, "running")
+        runtime.store.checkpoint_step(run_id, "step-1", "running", increment_attempt=True)
+        self.assertEqual(runtime.store.recover_interrupted_runs(), 1)
+        recovered = runtime.store.get_run(run_id)
+        self.assertEqual(recovered["status"], "paused")
+        self.assertEqual(recovered["steps"][0]["status"], "pending")
+
+
 if __name__ == "__main__":
     unittest.main()
