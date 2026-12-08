@@ -21,7 +21,7 @@ class GovernorTests(unittest.TestCase):
         os.makedirs(self.workspace)
         self.gov = AutonomyGovernor(
             approved_workspaces=[self.workspace],
-            allowed_diagnostic_commands=["python", "git"],
+            allowed_diagnostic_commands=["python --version", "git status", "git diff --check"],
             enabled=True,
         )
 
@@ -84,8 +84,12 @@ class GovernorTests(unittest.TestCase):
     def test_diagnostic_allowlist(self):
         ok = self.gov.evaluate("run_command", {"command": "python --version"}, ActionClass.DIAGNOSTIC)
         bad = self.gov.evaluate("run_command", {"command": "rm -rf /"}, ActionClass.DIAGNOSTIC)
+        arbitrary_python = self.gov.evaluate("run_command", {"command": "python -c 'import os; os.remove(\"important\")'"}, ActionClass.DIAGNOSTIC)
+        external_git = self.gov.evaluate("run_command", {"command": "git push"}, ActionClass.DIAGNOSTIC)
         self.assertTrue(ok.allowed)
         self.assertFalse(bad.allowed)
+        self.assertFalse(arbitrary_python.allowed)
+        self.assertFalse(external_git.allowed)
 
 
 class StoreTests(unittest.TestCase):
