@@ -1330,7 +1330,16 @@ async def _lifespan(app: FastAPI):
     if SPOTIFY_READY and os.path.exists("go-librespot.exe"):     # only where Spotify is actually set up
         threading.Thread(target=_start_librespot_async, daemon=True).start()
         print("[LIBRESPOT] background launcher started.")
-    yield
+    # The app uses a custom lifespan, so register the autonomy worker here;
+    # FastAPI startup event handlers are not invoked by this custom context.
+    _autonomy_runtime = globals().get("_AUTONOMY_RUNTIME")
+    if _autonomy_runtime is not None:
+        _autonomy_runtime.start()
+    try:
+        yield
+    finally:
+        if _autonomy_runtime is not None:
+            _autonomy_runtime.stop()
 
 app = FastAPI(lifespan=_lifespan)
 print("[VERSION] server.py v33 — worldwide navigation: face-to-map, Google/Apple/own map, streaming tools")
@@ -4129,6 +4138,27 @@ async def chat_stream(payload: dict):
     if not user_text:
         async def _empty(): yield _sse({"type": "done"})
         return StreamingResponse(_empty(), media_type="text/event-stream")
+    # Explicit natural-language handoff. Ordinary chat remains untouched; the
+    # user must prefix a request with "autonomously:" or "run in background:".
+    auto_match = re.match(r"^\s*(?:autonomously:|run in background:|jarvis,\s*autonomously\s+)(.*)$", user_text, re.I | re.S)
+    if auto_match:
+        runtime = globals().get("_AUTONOMY_RUNTIME")
+        goal = auto_match.group(1).strip()
+        async def _autonomy_reply():
+            if runtime is None:
+                yield _sse({"type": "sentence", "text": "The autonomy runtime is not available in this build."})
+            else:
+                try:
+                    result = await asyncio.to_thread(runtime.dispatch_goal, goal, "auto")
+                    summary = str(result.get("plan_summary") or "").strip()
+                    message = f"Queued in the background. Run ID: {result['run_id']}."
+                    if summary: message += " " + summary
+                    yield _sse({"type": "sentence", "text": message})
+                except Exception as exc:
+                    yield _sse({"type": "sentence", "text": f"I couldn't queue that task: {type(exc).__name__}: {str(exc)[:300]}"})
+            yield _sse({"type": "done"})
+        return StreamingResponse(_autonomy_reply(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection": "keep-alive"})
     hdrs = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection": "keep-alive"}
     note = _take_fish_key(user_text)
     if not note and _persona() and _PERSONA_EXIT.match(user_text.strip()):
@@ -4611,6 +4641,10 @@ except Exception as e: print(f"[PC] not loaded: {type(e).__name__}: {e}")
 try:                                             # streaming studio: OBS, overlays he designs, Discord and Telegram (studio.py)
     import studio; studio.install(globals())
 except Exception as e: print(f"[STUDIO] not loaded: {type(e).__name__}: {e}")
+
+try:                                             # durable autonomy intake and operator controls (execution is staged separately)
+    import autonomy_runtime; autonomy_runtime.install(globals())
+except Exception as e: print(f"[AUTONOMY] not loaded: {type(e).__name__}: {e}")
 
 if __name__ == "__main__":
     import subprocess, sys

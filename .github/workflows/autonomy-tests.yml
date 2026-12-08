@@ -1,0 +1,38 @@
+name: JARVIS autonomy unit tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "desktop/app/autonomy_*.py"
+      - "desktop/app/server.py"
+      - "tests/python/**"
+      - ".github/workflows/autonomy-tests.yml"
+  push:
+    branches: ["feature/hybrid-autonomy-architecture"]
+    paths:
+      - "desktop/app/autonomy_*.py"
+      - "tests/python/**"
+      - ".github/workflows/autonomy-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  python-autonomy:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Run autonomy unit tests
+        env:
+          PYTHONPATH: desktop/app
+        run: python -m unittest discover -s tests/python -v
+      - name: Compile autonomy modules
+        run: python -m py_compile desktop/app/autonomy_models.py desktop/app/autonomy_governor.py desktop/app/autonomy_store.py desktop/app/autonomy_runtime.py desktop/app/autonomy_model_router.py desktop/app/autonomy_web_safety.py desktop/app/autonomy_safe_fetch.py desktop/app/autonomy_workspace.py desktop/app/autonomy_pc_adapter.py desktop/app/autonomy_runtime.py desktop/app/autonomy_store.py desktop/app/autonomy_governor.py desktop/app/pc_control.py desktop/app/server.py

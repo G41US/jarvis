@@ -167,6 +167,8 @@ def build_url(query="", url="", site=""):
     return tpl.format(q=q)
 
 def install(ns):
+    # Expose state to the separate local operator adapter; all actions still delegate to use_computer below.
+    ns["_PC_CONTROL_RUN"] = RUN
     tool, app = ns["tool"], ns["app"]
     _dpi_aware()
     ui = {"state": "idle", "visible": True, "at": 0.0}
