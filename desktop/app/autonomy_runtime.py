@@ -58,25 +58,25 @@ class AutonomyRuntime:
         if not self.enabled:
             raise AutonomyRequestError(409, "Autonomy is disabled. Set JARVIS_AUTONOMY_ENABLED=1 and restart JARVIS.")
         if self.paused:
-            raise HTTPException(status_code=409, detail="Autonomy is paused.")
+            raise AutonomyRequestError(409,"Autonomy is paused.")
         goal = str(payload.get("goal") or "").strip()
         raw_steps = payload.get("steps")
         if not goal or not isinstance(raw_steps, list) or not raw_steps:
             raise AutonomyRequestError(422, "Provide a goal and at least one proposed read-only step.")
         if len(raw_steps) > self.governor.max_steps:
-            raise HTTPException(status_code=422, detail="Plan exceeds the configured step budget.")
+            raise AutonomyRequestError(422,"Plan exceeds the configured step budget.")
 
         available = READ_ONLY_TOOLS.intersection(self.ns.get("_TOOL_REGISTRY", {}))
         steps = []
         for index, raw in enumerate(raw_steps):
             if not isinstance(raw, dict):
-                raise HTTPException(status_code=422, detail=f"Step {index + 1} must be an object.")
+                raise AutonomyRequestError(422,f"Step {index + 1} must be an object.")
             tool_name = str(raw.get("tool_name") or "").strip()
             arguments = raw.get("arguments") or {}
             if tool_name not in available:
-                raise HTTPException(status_code=422, detail=f"Tool is not enabled for autonomous intake: {tool_name or '(empty)'}")
+                raise AutonomyRequestError(422,f"Tool is not enabled for autonomous intake: {tool_name or '(empty)'}")
             if not isinstance(arguments, dict):
-                raise HTTPException(status_code=422, detail=f"Arguments for step {index + 1} must be an object.")
+                raise AutonomyRequestError(422,f"Arguments for step {index + 1} must be an object.")
             steps.append(PlanStep(
                 step_id=str(raw.get("step_id") or f"step-{index + 1}"),
                 tool_name=tool_name,
