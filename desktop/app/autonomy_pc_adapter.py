@@ -13,6 +13,13 @@ def install(namespace: dict[str, Any]) -> None:
     app = namespace["app"]
     registry = namespace.get("_TOOL_REGISTRY", {})
     pc_state = namespace.get("_PC_CONTROL_RUN")
+    runtime = namespace.get("_AUTONOMY_RUNTIME")
+
+    def ensure_enabled():
+        if runtime is None or not runtime.enabled:
+            raise HTTPException(status_code=409, detail="Autonomy is disabled. Set JARVIS_AUTONOMY_ENABLED=1 and restart JARVIS.")
+        if runtime.paused:
+            raise HTTPException(status_code=409, detail="Autonomy is paused.")
 
     def tool():
         fn = registry.get("use_computer")
@@ -45,6 +52,7 @@ def install(namespace: dict[str, Any]) -> None:
     @app.post("/autonomy/pc/start")
     async def autonomy_pc_start(payload: dict):
         task = str(payload.get("task") or "").strip()
+        ensure_enabled()
         if not task or len(task) > 1200:
             raise HTTPException(status_code=422, detail="Provide a PC task between 1 and 1200 characters.")
         if pc_state is None:
@@ -69,6 +77,7 @@ def install(namespace: dict[str, Any]) -> None:
 
     @app.post("/autonomy/pc/continue")
     async def autonomy_pc_continue(payload: dict):
+        ensure_enabled()
         if payload.get("confirmed") is not True:
             raise HTTPException(status_code=400, detail="Explicit confirmed=true is required after reviewing the pending action.")
         if pc_state is None or not pc_state.get("pending"):
