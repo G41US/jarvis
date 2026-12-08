@@ -314,3 +314,61 @@ proof that those capabilities have been completed.
 
 The Android build workflow now ignores desktop autonomy, tests, docs, and the
 autonomy test workflow, avoiding unnecessary APK builds for desktop-only work.
+
+
+## 11. Workspace execution, approval inbox and chat handoff
+
+Workspace execution is enabled only when both `JARVIS_AUTONOMY_ENABLED=1` and
+`JARVIS_AUTONOMY_WORKSPACE` point to an existing project directory. The workspace
+executor supports bounded UTF-8 file reads, atomic writes with backups, fixed
+`python -m unittest discover` test execution, and fixed `git diff --check`.
+It does not expose arbitrary shell commands, deletion, package installation,
+network access, commits, pushes or publishing.
+
+Workspace plans are two-stage: a scout selects up to eight current project files
+from a bounded inventory; the planner receives their contents as untrusted data
+before proposing edits. The server enforces tool-specific argument schemas and
+path containment. Writes are read back and hashed; completion independently
+rechecks written-file hashes and test results. If a later step fails, JARVIS
+attempts to restore only files whose current hash still matches the exact hash
+written by that run. If another process changed a file, rollback leaves it
+untouched and records the reason.
+
+Running project tests is classified as a system-changing action because test
+code executes locally. It pauses the run and creates a persistent, expiring,
+single-use approval. Operators can inspect pending requests at
+`GET /autonomy/approvals` and resolve one at
+`POST /autonomy/approvals/{approval_id}/resolve` with
+`{"approved": true}` or `false`. The local dashboard displays the approval
+inbox and task details. Approval is bound to the exact action digest and cannot
+be reused.
+
+The chat stream accepts explicit task handoff prefixes:
+- `autonomously: <goal>`
+- `run in background: <goal>`
+- `Jarvis, autonomously <goal>`
+
+Ordinary messages retain the existing conversation path. The runtime chooses
+the workspace profile for coding/project/file/test goals and the research
+profile for research goals. The dedicated API is also available at
+`POST /autonomy/chat` with `{"goal":"...","profile":"auto|workspace|research"}`.
+
+Research page fetching now uses a bounded stdlib fetcher: HTTP(S) only, public
+DNS answers only, connection pinned to a freshly validated public IP, TLS
+hostname verification, manual redirect handling with validation on every hop,
+8-second connection timeout, four redirects maximum, and a 1 MB response cap.
+No ambient proxy environment is used. Only HTML/plain text is extracted and
+truncated before being stored in a run result.
+
+Configuration example (use the actual project path on the target PC):
+```env
+JARVIS_AUTONOMY_ENABLED=1
+JARVIS_AUTONOMY_WORKSPACE=C:\\Users\\YourUser\\Projects\\YourProject
+JARVIS_AUTONOMY_MAX_STEPS=20
+JARVIS_AUTONOMY_MAX_SECONDS=600
+JARVIS_AUTONOMY_ROLLBACK_ON_FAILURE=1
+```
+
+The local dashboard is served at `http://127.0.0.1:8000/autonomy/dashboard`.
+Keep the service bound to loopback; do not expose these unauthenticated
+operator endpoints to a LAN or public interface.
