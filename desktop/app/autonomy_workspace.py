@@ -1,0 +1,151 @@
+"""Constrained workspace file and test operations for JARVIS autonomy.
+
+All paths are confined to one explicitly configured workspace. Writes are
+atomic and backed up. No arbitrary shell commands, deletion, installs, network
+access or external publishing are exposed by this adapter.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from typing import Any
+
+
+class WorkspaceError(RuntimeError):
+    pass
+
+
+MAX_TEXT_BYTES = 1_000_000
+MAX_TEST_SECONDS = 180
+
+
+class WorkspaceExecutor:
+    def __init__(self, root: str):
+        if not root:
+            raise WorkspaceError("Set JARVIS_AUTONOMY_WORKSPACE to an existing project directory.")
+        self.root = Path(root).expanduser().resolve(strict=True)
+        if not self.root.is_dir():
+            raise WorkspaceError("Configured workspace must be a directory.")
+        self.backup_root = self.root / ".jarvis-autonomy-backups"
+        self.backup_root.mkdir(exist_ok=True)
+
+    def _path(self, relative: str) -> Path:
+        if not isinstance(relative, str) or not relative.strip() or len(relative) > 400:
+            raise WorkspaceError("Provide a relative workspace file path.")
+        p = Path(relative)
+        if p.is_absolute() or any(part in ("..", "") for part in p.parts):
+            raise WorkspaceError("Absolute paths and parent traversal are blocked.")
+        candidate = (self.root / p).resolve(strict=False)
+        if os.path.commonpath([str(self.root), str(candidate)]) != str(self.root):
+            raise WorkspaceError("Path escapes the approved workspace.")
+        # Resolve existing parent components to prevent writing through symlinks.
+        parent = candidate.parent.resolve(strict=False)
+        if os.path.commonpath([str(self.root), str(parent)]) != str(self.root):
+            raise WorkspaceError("Symlinked parent escapes the approved workspace.")
+        return candidate
+
+    @staticmethod
+    def _digest(data: bytes) -> str:
+        return hashlib.sha256(data).hexdigest()
+
+    def read_file(self, path: str) -> dict:
+        target = self._path(path)
+        if not target.is_file():
+            raise WorkspaceError("File does not exist.")
+        data = target.read_bytes()
+        if len(data) > MAX_TEXT_BYTES:
+            raise WorkspaceError("File exceeds the 1 MB text limit.")
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise WorkspaceError("Only UTF-8 text files are supported.") from exc
+        return {"path": path, "text": text, "sha256": self._digest(data), "bytes": len(data)}
+
+    def write_file(self, path: str, text: str) -> dict:
+        if not isinstance(text, str) or len(text.encode("utf-8")) > MAX_TEXT_BYTES:
+            raise WorkspaceError("Write content must be UTF-8 text no larger than 1 MB.")
+        target = self._path(path)
+        if target.exists() and not target.is_file():
+            raise WorkspaceError("Target exists and is not a regular file.")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        old = target.read_bytes() if target.exists() else None
+        backup = None
+        if old is not None:
+            stamp = f"{int(time.time() * 1000)}-{self._digest(old)[:12]}"
+            backup = self.backup_root / (stamp + ".bak")
+            backup.write_bytes(old)
+        data = text.encode("utf-8")
+        fd, temp_name = tempfile.mkstemp(prefix=".jarvis-write-", dir=str(target.parent))
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(data); f.flush(); os.fsync(f.fileno())
+            os.replace(temp_name, target)
+        finally:
+            if os.path.exists(temp_name):
+                os.unlink(temp_name)
+        actual = target.read_bytes()
+        if actual != data:
+            raise WorkspaceError("Write verification failed: file bytes differ after atomic replacement.")
+        return {"path": path, "sha256": self._digest(actual), "bytes": len(actual),
+                "backup": str(backup.relative_to(self.root)) if backup else None,
+                "previous_sha256": self._digest(old) if old is not None else None,
+                "verified": True}
+
+    def run_tests(self, test_path: str = "tests", timeout_seconds: int = 120) -> dict:
+        target = self._path(test_path)
+        if not target.exists() or not target.is_dir():
+            raise WorkspaceError("Test directory does not exist inside the workspace.")
+        timeout = max(5, min(int(timeout_seconds), MAX_TEST_SECONDS))
+        # This is the only test command exposed. It runs project code, so the
+        # autonomy governor requires a one-time operator approval for this step.
+        command = [sys.executable, "-m", "unittest", "discover", "-s", str(target)]
+        try:
+            proc = subprocess.run(command, cwd=str(self.root), capture_output=True,
+                                  text=True, errors="replace", timeout=timeout,
+                                  shell=False, stdin=subprocess.DEVNULL)
+            output = (proc.stdout + "\n" + proc.stderr)[-16000:]
+            return {"command": command[1:], "returncode": proc.returncode,
+                    "passed": proc.returncode == 0, "output": output,
+                    "verified": proc.returncode == 0}
+        except subprocess.TimeoutExpired as exc:
+            output = ((exc.stdout or "") + "\n" + (exc.stderr or ""))[-8000:] if isinstance(exc.stdout, str) else "Test process timed out."
+            return {"command": command[1:], "returncode": None, "passed": False,
+                    "output": output, "timed_out": True, "verified": False}
+
+    def git_diff_check(self) -> dict:
+        # Fixed argv; no user/model-provided command string or shell.
+        proc = subprocess.run(["git", "diff", "--check"], cwd=str(self.root),
+                              capture_output=True, text=True, errors="replace",
+                              timeout=20, shell=False, stdin=subprocess.DEVNULL)
+        return {"returncode": proc.returncode, "passed": proc.returncode == 0,
+                "output": (proc.stdout + "\n" + proc.stderr)[-8000:],
+                "verified": proc.returncode == 0}
+
+    def rollback_write(self, result: dict) -> dict:
+        """Restore a file only if it still has the exact digest written by this run."""
+        path = str(result.get("path") or "")
+        target = self._path(path)
+        if not target.is_file() or self._digest(target.read_bytes()) != result.get("sha256"):
+            return {"rolled_back": False, "reason": "File changed since the autonomous write; left untouched."}
+        backup = result.get("backup")
+        if backup:
+            source = self._path(backup)
+            if not source.is_file():
+                return {"rolled_back": False, "reason": "Backup is missing."}
+            data = source.read_bytes()
+            fd, temp_name = tempfile.mkstemp(prefix=".jarvis-rollback-", dir=str(target.parent))
+            try:
+                with os.fdopen(fd, "wb") as f:
+                    f.write(data); f.flush(); os.fsync(f.fileno())
+                os.replace(temp_name, target)
+            finally:
+                if os.path.exists(temp_name): os.unlink(temp_name)
+        else:
+            target.unlink()
+        return {"rolled_back": True, "path": path}
