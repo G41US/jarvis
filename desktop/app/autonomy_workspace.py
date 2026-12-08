@@ -138,9 +138,10 @@ class WorkspaceExecutor:
             return {"rolled_back": False, "reason": "File changed since the autonomous write; left untouched."}
         backup = result.get("backup")
         if backup:
-            source = self._path(backup)
-            if not source.is_file():
-                return {"rolled_back": False, "reason": "Backup is missing."}
+            backup_name = Path(backup).name
+            source = (self.backup_root / backup_name).resolve(strict=False)
+            if source.parent != self.backup_root or not source.is_file():
+                return {"rolled_back": False, "reason": "Backup is missing or invalid."}
             data = source.read_bytes()
             fd, temp_name = tempfile.mkstemp(prefix=".jarvis-rollback-", dir=str(target.parent))
             try:
