@@ -6,7 +6,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "desktop", "app"))
 
 from autonomy_runtime import AutonomyRuntime
-from fastapi import HTTPException
+from autonomy_runtime import AutonomyRequestError
 
 
 class AutonomyRuntimeTests(unittest.TestCase):
@@ -47,7 +47,7 @@ class AutonomyRuntimeTests(unittest.TestCase):
 
     def test_unknown_or_side_effecting_tools_are_rejected(self):
         runtime = self.runtime()
-        with self.assertRaises(HTTPException) as caught:
+        with self.assertRaises(AutonomyRequestError) as caught:
             runtime.create_run({"goal": "Do something", "steps": [{"tool_name": "use_computer"}]})
         self.assertEqual(caught.exception.status_code, 422)
 
