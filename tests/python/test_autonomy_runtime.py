@@ -54,14 +54,14 @@ class AutonomyRuntimeTests(unittest.TestCase):
     def test_disabled_runtime_rejects_queue_requests(self):
         os.environ["JARVIS_AUTONOMY_ENABLED"] = "0"
         runtime = self.runtime()
-        with self.assertRaises(HTTPException) as caught:
+        with self.assertRaises(AutonomyRequestError) as caught:
             runtime.create_run({"goal": "Research", "steps": [{"tool_name": "search_web"}]})
         self.assertEqual(caught.exception.status_code, 409)
 
     def test_pause_blocks_new_runs_and_resume_restores_intake(self):
         runtime = self.runtime()
         runtime.set_paused(True)
-        with self.assertRaises(HTTPException):
+        with self.assertRaises(AutonomyRequestError):
             runtime.create_run({"goal": "Research", "steps": [{"tool_name": "search_web"}]})
         self.assertTrue(runtime.set_paused(False)["paused"] is False)
         result = runtime.create_run({"goal": "Research", "steps": [{"tool_name": "search_web"}]})
