@@ -57,6 +57,25 @@ class WorkspaceExecutor:
     def _digest(data: bytes) -> str:
         return hashlib.sha256(data).hexdigest()
 
+    def list_files(self, limit: int = 400) -> list:
+        """Bounded project inventory; hidden and generated directories are skipped."""
+        ignored = {".git", ".jarvis-autonomy-backups", ".venv", "venv", "node_modules",
+                   "__pycache__", "dist", "build", ".next", ".gradle", "target"}
+        found = []
+        for current, dirs, files in os.walk(self.root):
+            dirs[:] = sorted(d for d in dirs if d not in ignored and not d.startswith("."))
+            for name in sorted(files):
+                full = Path(current) / name
+                try:
+                    rel = full.relative_to(self.root).as_posix()
+                    size = full.stat().st_size
+                except OSError:
+                    continue
+                if size <= MAX_TEXT_BYTES and not name.lower().endswith((".pyc", ".pyo", ".class", ".jar", ".exe", ".dll")):
+                    found.append({"path": rel, "bytes": size})
+                    if len(found) >= max(1, min(int(limit), 400)): return found
+        return found
+
     def read_file(self, path: str) -> dict:
         target = self._path(path)
         if not target.is_file():
