@@ -179,17 +179,26 @@ class AutonomyRuntimeTests(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "outside.txt")))
 
 
-    def test_workspace_planner_uses_only_workspace_allowlist(self):
+    def test_workspace_planner_uses_current_file_context_and_allowlist(self):
         runtime = self.runtime()
+        Path(os.path.join(self.workspace, "README.md")).write_text("# Current project\\n")
         class FakeRouter:
             provider = "test"
+            calls = 0
             def complete(self, messages, **kwargs):
+                self.calls += 1
+                if self.calls == 1:
+                    return '{"summary":"Scout readme","files_to_read":["README.md"]}'
+                self.assert_context = messages[1]["content"]
                 return '{"summary":"Inspect project readme","steps":[{"tool_name":"workspace_read_file","arguments":{"path":"README.md"}}]}'
             def status(self):
                 return {"preference": "test"}
-        runtime.model_router = FakeRouter()
+        router = FakeRouter()
+        runtime.model_router = router
         result = runtime.plan_workspace_goal("Inspect this project README")
         self.assertEqual(result["profile"], "workspace")
+        self.assertEqual(result["context_files_read"], 1)
+        self.assertIn("# Current project", router.assert_context)
         run = runtime.store.get_run(result["run_id"])
         self.assertEqual(run["steps"][0]["payload"]["tool_name"], "workspace_read_file")
 
