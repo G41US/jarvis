@@ -3,6 +3,11 @@ import os
 import tempfile
 import time
 import unittest
+import sys
+from pathlib import Path
+
+APP_DIR = Path(__file__).resolve().parents[2] / "desktop" / "app"
+sys.path.insert(0, str(APP_DIR))
 
 from autonomy_governor import AutonomyGovernor, action_digest
 from autonomy_models import ActionClass, ApprovalGrant
