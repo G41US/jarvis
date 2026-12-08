@@ -11,6 +11,7 @@ import http.client
 import ipaddress
 import socket
 import ssl
+import time
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
@@ -20,6 +21,7 @@ from autonomy_web_safety import UnsafeURL
 MAX_BYTES = 1_000_000
 MAX_REDIRECTS = 4
 TIMEOUT = 8
+TOTAL_TIMEOUT = 20
 
 
 class _TextExtractor(HTMLParser):
@@ -52,7 +54,9 @@ def _resolve_public(host: str, port: int):
 
 def _request(url: str):
     parts = urlsplit(url)
-    host = parts.hostname
+    host = parts.hostname.encode("idna").decode("ascii")
+    if any(ord(ch) < 33 or ord(ch) == 127 for ch in host):
+        raise UnsafeURL("Invalid hostname.")
     port = parts.port or (443 if parts.scheme == "https" else 80)
     ip = _resolve_public(host, port)
     path = parts.path or "/"
@@ -75,9 +79,20 @@ def _request(url: str):
     try:
         conn.request("GET", path, headers=headers)
         response = conn.getresponse()
-        body = response.read(MAX_BYTES + 1)
-        if len(body) > MAX_BYTES:
-            raise UnsafeURL("Page exceeds the 1 MB response limit.")
+        deadline = time.monotonic() + TOTAL_TIMEOUT
+        chunks, size = [], 0
+        while True:
+            remaining_time = deadline - time.monotonic()
+            if remaining_time <= 0:
+                raise UnsafeURL("Page fetch exceeded the 20-second total time limit.")
+            if conn.sock is not None:
+                conn.sock.settimeout(min(TIMEOUT, remaining_time))
+            chunk = response.read1(min(65536, MAX_BYTES + 1 - size))
+            if not chunk: break
+            chunks.append(chunk); size += len(chunk)
+            if size > MAX_BYTES:
+                raise UnsafeURL("Page exceeds the 1 MB response limit.")
+        body = b"".join(chunks)
         return response.status, response.getheaders(), body
     finally:
         conn.close()
