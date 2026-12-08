@@ -43,7 +43,10 @@ class WorkspaceExecutor:
         if p.is_absolute() or any(part in ("..", "") for part in p.parts):
             raise WorkspaceError("Absolute paths and parent traversal are blocked.")
         blocked = {".git", ".jarvis-autonomy-backups", ".ssh", ".aws", "secrets", "credentials"}
-        if any(part.lower() in blocked or part.lower() == ".env" or part.lower().startswith(".env.") for part in p.parts):
+        sensitive_names = {".npmrc", ".pypirc", ".netrc", "id_rsa", "id_ed25519"}
+        sensitive_suffixes = (".pem", ".key", ".p12", ".pfx", ".kdbx")
+        if any(part.lower() in blocked or part.lower() == ".env" or part.lower().startswith(".env.")
+               or part.lower() in sensitive_names or part.lower().endswith(sensitive_suffixes) for part in p.parts):
             raise WorkspaceError("Protected metadata and credential paths cannot be read or modified by autonomous tasks.")
         candidate = (self.root / p).resolve(strict=False)
         if os.path.commonpath([str(self.root), str(candidate)]) != str(self.root):
