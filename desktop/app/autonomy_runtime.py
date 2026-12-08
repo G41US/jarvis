@@ -343,6 +343,26 @@ class AutonomyRuntime:
         value = fn(**args)
         return {"text": str(value)[:30000], "verified": bool(str(value).strip())}
 
+    def _verify_postconditions(self, run_id: str) -> list:
+        run = self.store.get_run(run_id)
+        if not run or run.get("profile") != "workspace": return []
+        failures = []
+        ws = self.workspace()
+        for step in run.get("steps", []):
+            if step["status"] != "succeeded": continue
+            name = step["payload"].get("tool_name")
+            result = step.get("result") or {}
+            if name == "workspace_write_file":
+                try:
+                    actual = ws.read_file(str(result.get("path") or ""))
+                    if actual.get("sha256") != result.get("sha256") or not result.get("verified"):
+                        failures.append({"step_id": step["step_id"], "reason": "File content/hash changed after write verification."})
+                except Exception as exc:
+                    failures.append({"step_id": step["step_id"], "reason": f"Written file could not be re-read: {type(exc).__name__}"})
+            elif name == "workspace_run_tests" and not result.get("passed"):
+                failures.append({"step_id": step["step_id"], "reason": "Test postcondition was not satisfied."})
+        return failures
+
     def _rollback_run(self, run: dict) -> list:
         if run.get("profile") != "workspace" or os.environ.get("JARVIS_AUTONOMY_ROLLBACK_ON_FAILURE", "1") == "0":
             return []
@@ -453,6 +473,13 @@ class AutonomyRuntime:
                 self.store.update_run(run_id, "failed", current_step=completed, error=message)
                 self._rollback_run(self.store.get_run(run_id) or run)
                 return
+        verification_failures = self._verify_postconditions(run_id)
+        if verification_failures:
+            message = "Independent postcondition verification failed: " + json.dumps(verification_failures)[:1200]
+            self.store.update_run(run_id, "failed", current_step=completed, error=message)
+            self.store.audit("postcondition_verification_failed", {"failures": verification_failures}, run_id=run_id)
+            self._rollback_run(self.store.get_run(run_id) or run)
+            return
         self.store.update_run(run_id, "completed", current_step=completed)
         self.store.audit("run_completed", {"completed_steps": completed, "postconditions_checked": True}, run_id=run_id)
 
