@@ -199,6 +199,25 @@ class AutonomyStore:
                 result["steps"].append(item)
             return result
 
+    def recover_interrupted_runs(self) -> int:
+        """Move crash-interrupted work back to a resumable checkpoint state."""
+        now = time.time()
+        with self._connect() as db:
+            rows = db.execute("SELECT run_id FROM autonomy_runs WHERE status='running'").fetchall()
+            for row in rows:
+                run_id = row["run_id"]
+                # A running step may have completed a write just before process
+                # death; workspace writes are atomic/idempotent and re-run safely.
+                # Test execution requires a fresh approval when re-queued.
+                db.execute(
+                    """UPDATE autonomy_steps SET status='pending', result_json=NULL,
+                       started_at=NULL, finished_at=NULL
+                       WHERE run_id=? AND status='running'""", (run_id,))
+                db.execute("UPDATE autonomy_runs SET status='paused', updated_at=?, error=? WHERE run_id=?",
+                           (now, "Recovered after an interrupted server process.", run_id))
+                self._audit(db, run_id, None, "run_recovered_after_interruption", {}, now)
+            return len(rows)
+
     def list_runs(self, limit: int = 50) -> list:
         with self._connect() as db:
             rows = db.execute("SELECT run_id, goal, status, profile, created_at, updated_at, current_step FROM autonomy_runs ORDER BY updated_at DESC LIMIT ?",
