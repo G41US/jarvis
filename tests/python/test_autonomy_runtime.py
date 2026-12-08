@@ -179,5 +179,49 @@ class AutonomyRuntimeTests(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "outside.txt")))
 
 
+    def test_workspace_planner_uses_only_workspace_allowlist(self):
+        runtime = self.runtime()
+        class FakeRouter:
+            provider = "test"
+            def complete(self, messages, **kwargs):
+                return '{"summary":"Inspect project readme","steps":[{"tool_name":"workspace_read_file","arguments":{"path":"README.md"}}]}'
+            def status(self):
+                return {"preference": "test"}
+        runtime.model_router = FakeRouter()
+        result = runtime.plan_workspace_goal("Inspect this project README")
+        self.assertEqual(result["profile"], "workspace")
+        run = runtime.store.get_run(result["run_id"])
+        self.assertEqual(run["steps"][0]["payload"]["tool_name"], "workspace_read_file")
+
+    def test_dispatch_routes_project_goals_to_workspace_profile(self):
+        runtime = self.runtime()
+        runtime.plan_workspace_goal = lambda goal: {"profile": "workspace", "goal": goal}
+        runtime.plan_goal = lambda goal: {"profile": "read_only_research", "goal": goal}
+        self.assertEqual(runtime.dispatch_goal("Fix this project code")["profile"], "workspace")
+        self.assertEqual(runtime.dispatch_goal("Research current news")["profile"], "read_only_research")
+
+    def test_failed_tests_roll_back_only_unchanged_files_written_by_run(self):
+        runtime = self.runtime()
+        Path(os.path.join(self.workspace, "tests", "test_fail.py")).write_text(
+            "import unittest\nclass T(unittest.TestCase):\n def test_fail(self): self.fail('expected failure')\n")
+        result = runtime.create_run({
+            "goal": "Create a file and run tests",
+            "steps": [
+                {"tool_name": "workspace_write_file",
+                 "arguments": {"path": "src/new_file.py", "text": "VALUE = 1\n"}},
+                {"tool_name": "workspace_run_tests",
+                 "arguments": {"test_path": "tests", "timeout_seconds": 20}},
+            ],
+        }, "workspace")
+        runtime._execute_run(result["run_id"])
+        pending = runtime.pending_approvals()
+        self.assertEqual(len(pending), 1)
+        runtime.resolve_approval(pending[0]["approval_id"], True)
+        runtime._execute_run(result["run_id"])
+        run = runtime.store.get_run(result["run_id"])
+        self.assertEqual(run["status"], "failed")
+        self.assertFalse(os.path.exists(os.path.join(self.workspace, "src", "new_file.py")))
+
+
 if __name__ == "__main__":
     unittest.main()
