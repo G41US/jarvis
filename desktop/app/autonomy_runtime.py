@@ -111,6 +111,23 @@ class AutonomyRuntime:
                 raise AutonomyRequestError(422, f"Duplicate step_id: {step_id}")
             seen_ids.add(step_id)
             action = ActionClass.READ if name in READ_ONLY_TOOLS else WORKSPACE_ACTIONS[name]
+            if name in WORKSPACE_ACTIONS:
+                allowed_args = {
+                    "workspace_read_file": {"path"},
+                    "workspace_write_file": {"path", "text"},
+                    "workspace_run_tests": {"test_path", "timeout_seconds"},
+                    "workspace_git_diff": set(),
+                }[name]
+                if set(args) - allowed_args:
+                    raise AutonomyRequestError(422, f"Unexpected arguments for {name}.")
+                if name in ("workspace_read_file", "workspace_write_file"):
+                    try: self.workspace()._path(str(args.get("path") or ""))
+                    except WorkspaceError as exc: raise AutonomyRequestError(422, str(exc)) from exc
+                if name == "workspace_run_tests":
+                    try: self.workspace()._path(str(args.get("test_path") or "tests"))
+                    except WorkspaceError as exc: raise AutonomyRequestError(422, str(exc)) from exc
+                if name == "workspace_write_file" and not isinstance(args.get("text"), str):
+                    raise AutonomyRequestError(422, "workspace_write_file requires a text string.")
             # Never trust a model-supplied action_class; the server owns classification.
             steps.append(PlanStep(
                 step_id=step_id, tool_name=name, arguments=args, action_class=action,
