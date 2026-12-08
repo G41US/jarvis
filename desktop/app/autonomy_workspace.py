@@ -41,6 +41,9 @@ class WorkspaceExecutor:
         p = Path(relative)
         if p.is_absolute() or any(part in ("..", "") for part in p.parts):
             raise WorkspaceError("Absolute paths and parent traversal are blocked.")
+        blocked = {".git", ".jarvis-autonomy-backups", ".ssh", ".aws", "secrets", "credentials"}
+        if any(part.lower() in blocked or part.lower() == ".env" or part.lower().startswith(".env.") for part in p.parts):
+            raise WorkspaceError("Protected metadata and credential paths cannot be read or modified by autonomous tasks.")
         candidate = (self.root / p).resolve(strict=False)
         if os.path.commonpath([str(self.root), str(candidate)]) != str(self.root):
             raise WorkspaceError("Path escapes the approved workspace.")
