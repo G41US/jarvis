@@ -1,7 +1,7 @@
 import os
 import sys
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "desktop", "app"))
 
@@ -53,9 +53,9 @@ class ModelRouterTests(unittest.TestCase):
             "JARVIS_AUTONOMY_MODEL_PLANNER": "planner-model",
             "JARVIS_AUTONOMY_FALLBACK": "none",
         }
-        router = AutonomyModelRouter({}, environ=env)
-        with patch("requests.post", return_value=response) as post:
-            result = router.complete([{"role": "user", "content": "plan"}], task="planner")
+        post = Mock(return_value=response)
+        router = AutonomyModelRouter({}, environ=env, http_post=post)
+        result = router.complete([{"role": "user", "content": "plan"}], task="planner")
         self.assertEqual(result, "custom cloud")
         args, kwargs = post.call_args
         self.assertEqual(args[0], "https://api.example.test/v1/chat/completions")
