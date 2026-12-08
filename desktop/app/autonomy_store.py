@@ -141,6 +141,12 @@ class AutonomyStore:
             (run_id, step_id, event_type, json.dumps(details or {}, sort_keys=True, default=str), now or time.time()),
         )
 
+    def last_audit(self, run_id: str, event_type: str) -> dict:
+        with self._connect() as db:
+            row = db.execute("SELECT details_json FROM autonomy_audit WHERE run_id=? AND event_type=? ORDER BY event_id DESC LIMIT 1",
+                             (run_id, event_type)).fetchone()
+        return json.loads(row[0]) if row else {}
+
     def audit(self, event_type: str, details: Optional[dict] = None,
               run_id: Optional[str] = None, step_id: Optional[str] = None) -> None:
         with self._connect() as db:
