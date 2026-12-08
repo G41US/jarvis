@@ -21,7 +21,6 @@ _APPROVAL_CLASSES = {
     ActionClass.FINANCIAL,
     ActionClass.DESTRUCTIVE,
     ActionClass.SYSTEM_CHANGE,
-    ActionClass.UNKNOWN,
 }
 
 
@@ -62,9 +61,18 @@ class AutonomyGovernor:
             os.path.realpath(os.path.abspath(os.path.expanduser(p)))
             for p in (approved_workspaces or ())
         )
-        self.allowed_diagnostic_commands = frozenset(
-            str(x).lower() for x in (allowed_diagnostic_commands or ())
-        )
+        # Exact command signatures only. Allowing an executable name alone would
+        # make e.g. "python -c ..." or "git push" an unsafe diagnostic.
+        signatures = set()
+        for item in (allowed_diagnostic_commands or ()):
+            try:
+                parts = shlex.split(str(item), posix=os.name != "nt")
+                if parts:
+                    parts[0] = Path(parts[0]).name.lower()
+                    signatures.add(tuple(p.lower() for p in parts))
+            except ValueError:
+                continue
+        self.allowed_diagnostic_commands = frozenset(signatures)
         self.enabled = bool(enabled)
         self.paused = bool(paused)
         self.max_steps = max(1, int(max_steps))
@@ -87,8 +95,21 @@ class AutonomyGovernor:
             return False
         if not parts:
             return False
-        executable = Path(parts[0]).name.lower()
-        return executable in self.allowed_diagnostic_commands
+        parts[0] = Path(parts[0]).name.lower()
+        return tuple(part.lower() for part in parts) in self.allowed_diagnostic_commands
+
+    @staticmethod
+    def _approval_decision(digest: str, approval: Optional[ApprovalGrant]) -> PolicyDecision:
+        if approval is None:
+            return PolicyDecision(False, True, "This action requires explicit approval.", digest)
+        if not approval.approved or approval.consumed:
+            return PolicyDecision(False, True, "Approval is denied or has already been used.", digest)
+        if approval.expires_at <= time.time():
+            return PolicyDecision(False, True, "Approval has expired.", digest)
+        if approval.action_digest != digest:
+            return PolicyDecision(False, True, "Approval does not match this exact action.", digest)
+        approval.consumed = True
+        return PolicyDecision(True, False, "Exact one-time approval accepted.", digest)
 
     def evaluate(
         self,
@@ -119,23 +140,14 @@ class AutonomyGovernor:
         if action_class == ActionClass.WORKSPACE_WRITE:
             if self._workspace_ok(args, workspace):
                 return PolicyDecision(True, False, "Write is confined to an approved workspace.", digest)
-            return PolicyDecision(False, True, "Write target is outside the approved workspace.", digest)
+            return self._approval_decision(digest, approval)
 
         if action_class == ActionClass.DIAGNOSTIC:
             if self._diagnostic_ok(args):
                 return PolicyDecision(True, False, "Diagnostic command is allowlisted.", digest)
-            return PolicyDecision(False, True, "Diagnostic command is not allowlisted.", digest)
+            return self._approval_decision(digest, approval)
 
         if action_class in _APPROVAL_CLASSES:
-            if approval is None:
-                return PolicyDecision(False, True, "This action requires explicit approval.", digest)
-            if not approval.approved or approval.consumed:
-                return PolicyDecision(False, True, "Approval is denied or has already been used.", digest)
-            if approval.expires_at <= time.time():
-                return PolicyDecision(False, True, "Approval has expired.", digest)
-            if approval.action_digest != digest:
-                return PolicyDecision(False, True, "Approval does not match this exact action.", digest)
-            approval.consumed = True
-            return PolicyDecision(True, False, "Exact one-time approval accepted.", digest)
+            return self._approval_decision(digest, approval)
 
-        return PolicyDecision(False, True, "Unknown action class; execution is blocked.", digest)
+        return PolicyDecision(False, True, "Unknown action class; execution is blocked pending explicit classification.", digest)
