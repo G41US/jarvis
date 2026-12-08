@@ -85,7 +85,10 @@ class AutonomyGovernor:
         candidate = arguments.get("path") or arguments.get("file_path") or arguments.get("destination")
         if not candidate:
             return False
-        return _inside(str(candidate), root)
+        candidate_path = str(candidate)
+        if not os.path.isabs(candidate_path):
+            candidate_path = os.path.join(root, candidate_path)
+        return _inside(candidate_path, root)
 
     def _diagnostic_ok(self, arguments: dict) -> bool:
         command = arguments.get("command") or arguments.get("executable") or ""
