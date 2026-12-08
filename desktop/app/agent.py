@@ -79,7 +79,8 @@ def install(ns):
 
     def tools_for(goal):
         pick = ns["_pick_tools"]([{"role": "user", "content": goal}], BASE)
-        return [s for s in pick if s["function"]["name"] not in NEVER][:120]
+        pick = sorted((s for s in pick if s["function"]["name"] not in NEVER), key=lambda s: s["function"]["name"] not in BASE)
+        return pick[:40]     # every step resends these: a short list (BASE first) saves the daily allowance
 
     def run(task):
         goal = task["goal"]; tools = tools_for(goal)

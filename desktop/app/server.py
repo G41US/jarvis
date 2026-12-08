@@ -753,7 +753,7 @@ def _groq_usable():
 # Each Groq model has its own free allowance (tokens a minute and a day). When one runs out, the next takes over until it resets,
 # instead of every question waiting on a limit: the big model, then the small one, then Llama.
 # (Groq shut the Llama 3 models down for free accounts in August 2026; Qwen is their suggested stand-in)
-_MODEL_NEXT = {"openai/gpt-oss-120b": "openai/gpt-oss-20b", "openai/gpt-oss-20b": os.environ.get("JARVIS_BACKUP_MODEL", "qwen/qwen3.6-27b")}
+_MODEL_NEXT = {"openai/gpt-oss-120b": "openai/gpt-oss-20b", "openai/gpt-oss-20b": os.environ.get("JARVIS_BACKUP_MODEL", "qwen/qwen3.8-27b")}   # Groq shut qwen3.6 down in Sept 2026
 _MODEL_REST = {}
 def _rate_limit_wait(e):
     """Seconds until a Groq 429 lifts (from 'try again in 21m13.5s'), or None if this isn't a rate limit."""
@@ -2192,7 +2192,7 @@ def _list_reminders():
     except Exception: return "Couldn't list reminders."
 
 # Groq's image models, newest first (they get renamed; the next one is tried when one is gone). Ollama only if Groq can't.
-GROQ_VISION_MODELS = [m for m in os.environ.get("JARVIS_VISION_MODELS", "qwen/qwen3.8-27b,meta-llama/llama-4-scout-17b-16e-instruct").split(",") if m]
+GROQ_VISION_MODELS = [m for m in os.environ.get("JARVIS_VISION_MODELS", "qwen/qwen3.8-27b").split(",") if m]
 
 _OLLAMA_VISION = {"ok": True}
 
