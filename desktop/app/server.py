@@ -4612,6 +4612,10 @@ try:                                             # streaming studio: OBS, overla
     import studio; studio.install(globals())
 except Exception as e: print(f"[STUDIO] not loaded: {type(e).__name__}: {e}")
 
+try:                                             # durable autonomy intake and operator controls (execution is staged separately)
+    import autonomy_runtime; autonomy_runtime.install(globals())
+except Exception as e: print(f"[AUTONOMY] not loaded: {type(e).__name__}: {e}")
+
 if __name__ == "__main__":
     import subprocess, sys
     wake_proc = None
