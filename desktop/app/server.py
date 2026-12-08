@@ -1330,7 +1330,16 @@ async def _lifespan(app: FastAPI):
     if SPOTIFY_READY and os.path.exists("go-librespot.exe"):     # only where Spotify is actually set up
         threading.Thread(target=_start_librespot_async, daemon=True).start()
         print("[LIBRESPOT] background launcher started.")
-    yield
+    # The app uses a custom lifespan, so register the autonomy worker here;
+    # FastAPI startup event handlers are not invoked by this custom context.
+    _autonomy_runtime = globals().get("_AUTONOMY_RUNTIME")
+    if _autonomy_runtime is not None:
+        _autonomy_runtime.start()
+    try:
+        yield
+    finally:
+        if _autonomy_runtime is not None:
+            _autonomy_runtime.stop()
 
 app = FastAPI(lifespan=_lifespan)
 print("[VERSION] server.py v33 — worldwide navigation: face-to-map, Google/Apple/own map, streaming tools")
