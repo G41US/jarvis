@@ -230,7 +230,7 @@ class AutonomyStore:
             cur = db.execute(
                 """UPDATE autonomy_approvals SET approved=?
                    WHERE approval_id=? AND consumed_at IS NULL AND expires_at>?""",
-                (int(bool(approved)), approval_id, time.time()),
+                (1 if approved else 2, approval_id, time.time()),
             )
             if cur.rowcount:
                 row = db.execute("SELECT run_id FROM autonomy_approvals WHERE approval_id=?", (approval_id,)).fetchone()
