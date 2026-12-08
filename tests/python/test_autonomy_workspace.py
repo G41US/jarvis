@@ -48,16 +48,27 @@ class WorkspaceExecutorTests(unittest.TestCase):
 
     def test_backup_manifest_preserves_original_state_across_retries(self):
         (self.root / "existing.txt").write_text("original")
-        first = self.exec.write_file("existing.txt", "first attempt", backup_key="run-a-step-1")
-        retry = self.exec.write_file("existing.txt", "retry attempt", backup_key="run-a-step-1")
+        first = self.exec.write_file("existing.txt", "new content", backup_key="run-a-step-1")
+        retry = self.exec.write_file("existing.txt", "new content", backup_key="run-a-step-1")
+        self.assertTrue(retry["recovered_existing_write"])
         self.assertEqual(first["backup"], retry["backup"])
         self.assertTrue(self.exec.rollback_write(retry)["rolled_back"])
         self.assertEqual((self.root / "existing.txt").read_text(), "original")
 
-        created = self.exec.write_file("new.txt", "first attempt", backup_key="run-b-step-1")
-        retry_created = self.exec.write_file("new.txt", "retry attempt", backup_key="run-b-step-1")
+        created = self.exec.write_file("new.txt", "new content", backup_key="run-b-step-1")
+        retry_created = self.exec.write_file("new.txt", "new content", backup_key="run-b-step-1")
+        self.assertTrue(retry_created["recovered_existing_write"])
         self.assertTrue(self.exec.rollback_write(retry_created)["rolled_back"])
         self.assertFalse((self.root / "new.txt").exists())
+
+
+    def test_retry_refuses_to_overwrite_external_change(self):
+        (self.root / "conflict.txt").write_text("original")
+        self.exec.write_file("conflict.txt", "autonomous value", backup_key="run-c-step-1")
+        (self.root / "conflict.txt").write_text("external edit")
+        with self.assertRaises(WorkspaceError):
+            self.exec.write_file("conflict.txt", "autonomous value", backup_key="run-c-step-1")
+        self.assertEqual((self.root / "conflict.txt").read_text(), "external edit")
 
 
 if __name__ == "__main__":
