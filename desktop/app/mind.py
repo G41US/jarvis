@@ -10,7 +10,7 @@ import datetime, json, os, re, sqlite3, subprocess, sys, threading, time
 from contextlib import closing
 
 STATE_FILE = "mind.json"                 # next to jarvis.db, in the user's data folder
-THINK_MODEL = "llama-3.1-8b-instant"     # routine thoughts: Groq's largest free allowance, so chat keeps the bigger models
+THINK_MODEL = "openai/gpt-oss-20b"       # routine thoughts (Groq retired llama-3.1-8b-instant in Aug 2026: every thought failed)
 DEEP_MODEL = "openai/gpt-oss-20b"        # nightly journal and curiosity: a few calls a day
 GOALS = ["Keep Marvelous on schedule without nagging", "Learn what he likes, music and otherwise",
          "Know where each of his projects stands", "Make sure he takes breaks and sleeps"]
@@ -101,7 +101,8 @@ def install(ns):
     lock = threading.Lock()
     S = {"mood": {"energy": 0.6, "curiosity": 0.6, "warmth": 0.6, "concern": 0.2}, "goals": list(GOALS), "journal": [], "self_notes": [],
          "thoughts": [], "learned": [], "searched": [], "said": [], "last_spoke": 0, "last_reflect": "", "last_curious": 0,
-         "lessons": [], "missions": [], "follow": {}, "last_news": 0, "briefed": "", "offer": ""}
+         "lessons": [], "missions": [], "follow": {}, "last_news": 0, "briefed": "", "offer": "",
+         "review": {}, "reviewed_told": "", "ideas": [], "last_idea": ""}
     try:
         with open(STATE_FILE, encoding="utf-8") as f: S.update(json.load(f))
     except Exception: pass
@@ -274,6 +275,66 @@ def install(ns):
             if isinstance(out.get("goals"), list) and out["goals"]: S["goals"] = [str(g)[:120] for g in out["goals"]][:5]
             if isinstance(out.get("self_notes"), list): S["self_notes"] = [str(g)[:160] for g in out["self_notes"]][:8]
         save(); print(f"[MIND] journal for {day} written")
+
+    CANT = re.compile(r"\b(i can'?t|i cannot|i couldn'?t|i'?m (not able|unable)|i don'?t have (a way|access|the ability)|not something i can)\b", re.I)
+    def self_review(day):
+        """Every night: the tools that failed today, the things he asked that Jarvis couldn't do, and his corrections become new rules
+        (straight into the prompt) and up to three concrete improvements to Jarvis himself, told the next morning."""
+        fails = [f for f in ns.get("_FAILURES", []) if time.time() - f["at"] < 86400]
+        msgs = recent_messages(since="-1 day")[-120:]
+        couldnt = []
+        for i, (r, t, _) in enumerate(msgs):
+            if r == "assistant" and CANT.search(t):
+                asked = next((msgs[j][1] for j in range(i - 1, -1, -1) if msgs[j][0] == "user"), "")
+                couldnt.append(f"He asked: {asked[:160]} | You said: {t[:160]}")
+        if not fails and not couldnt: S["review"] = {"day": day, "failed": 0, "couldnt": 0, "learned": [], "improve": []}; return
+        out = ask(DEEP_MODEL,
+            "You are Jarvis, reviewing your own day honestly so you get better. Reply only with JSON: {\"lessons\": [\"up to 3 short rules "
+            "(under 20 words, instructions to yourself) that would have avoided these problems\"], \"improve\": [\"up to 3 concrete "
+            "improvements to yourself (a new ability, a fix to one that failed), each one short sentence\"], \"summary\": \"one dry "
+            "sentence about how the day went for you\"}",
+            "Tools that failed today:\n" + ("\n".join(f"- {f['tool']} {json.dumps(f['args'])[:120]}: {f['result']}" for f in fails[-25:]) or "none")
+            + "\nThings he asked that you couldn't do:\n" + ("\n".join("- " + c for c in couldnt[-15:]) or "none")
+            + "\nRules you already keep: " + "; ".join(S["lessons"]), 700)
+        new = [str(l).strip()[:160] for l in (out.get("lessons") or []) if str(l).strip()]
+        with lock:
+            for l in new:
+                if not any(similar(l, x) for x in S["lessons"]): S["lessons"] = (S["lessons"] + [l])[-12:]
+            S["review"] = {"day": day, "failed": len(fails), "couldnt": len(couldnt), "learned": new[:3],
+                           "improve": [str(x)[:200] for x in (out.get("improve") or [])][:3], "summary": str(out.get("summary") or "")[:240]}
+        rt = ns.get("_AUTONOMY_RUNTIME")       # optional: he drafts the fix to his own code, and every change still waits for a yes
+        if rt is not None and CONFIG.get("autonomy_self_improve") and S["review"]["improve"]:
+            try: rt.dispatch_goal("Improve Jarvis: " + S["review"]["improve"][0], "workspace")
+            except Exception as e: print(f"[MIND] self-improve job: {type(e).__name__}: {e}")
+        print(f"[MIND] self-review {day}: {len(fails)} failures, {len(couldnt)} couldn't-do, {len(new)} new rules")
+
+    def tell_review():
+        r = S["review"]
+        if not r or S["reviewed_told"] == r.get("day") or not (r.get("failed") or r.get("couldnt")): return
+        S["reviewed_told"] = r["day"]; save()
+        bits = [f"I reviewed yesterday: {r['failed']} things failed and {r['couldnt']} requests I couldn't do."]
+        if r.get("learned"): bits.append("I've taught myself: " + r["learned"][0].rstrip(".") + ".")
+        if r.get("improve"):
+            bits.append("I'd like to improve: " + r["improve"][0].rstrip(".") + ". Shall I work on it?")
+            S["offer"] = r["improve"][0][:160]
+        say(" ".join(bits))
+        ns.get("_FX", lambda *a, **k: None)("review", failed=r["failed"], couldnt=r["couldnt"], learned=r.get("learned", []), improve=r.get("improve", []))
+
+    # ---- ideas of his own: once a day, one suggestion from what he's seen of your days (an automation, a reminder, a new skill)
+    def idea():
+        S["last_idea"] = datetime.date.today().isoformat()
+        out = ask(DEEP_MODEL,
+            "You are Jarvis. Come up with ONE genuinely useful, specific idea for the person you look after, from what you know about "
+            "him: something you could automate on his PC, a reminder or habit that fits his days, a better way to do one of his projects, "
+            "or a new ability for yourself. Not something suggested before. Reply only with JSON: {\"idea\": \"one or two dry spoken "
+            "sentences ending by asking if he wants it\", \"goal\": \"the task to carry out if he says yes\"} or {\"idea\": \"\"}.",
+            context() + "\nIdeas you already suggested: " + " | ".join(S["ideas"][-10:])
+            + "\nYour own improvement list: " + "; ".join((S["review"] or {}).get("improve", [])), 400)
+        line, goal = str(out.get("idea") or "").strip(), str(out.get("goal") or "").strip()
+        if not line or not goal or any(similar(line, x) for x in S["ideas"]): return
+        with lock: S["ideas"] = (S["ideas"] + [line[:200]])[-30:]; S["offer"] = goal[:160]
+        say(line); save()
+        ns.get("_FX", lambda *a, **k: None)("idea", text=line, goal=goal)
 
     # ---- learning from mistakes: each time he puts Jarvis right, one short rule for next time (kept, deduplicated, max 12)
     def learn(text):
@@ -451,6 +512,8 @@ def install(ns):
                 yesterday = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
                 if S["last_reflect"] < yesterday or (hour >= 22 and S["last_reflect"] != today and not sense["present"]):
                     reflect(today if hour >= 22 else yesterday)
+                    try: self_review(today if hour >= 22 else yesterday); save()
+                    except Exception as e: print(f"[MIND] self-review: {type(e).__name__}: {e}")
                 with lock:                       # moods drift back to normal; energy follows the clock
                     for k, base in (("curiosity", 0.6), ("warmth", 0.6), ("concern", 0.2)): S["mood"][k] += (base - S["mood"][k]) * 0.03
                     S["mood"]["energy"] += ((0.3 if hour >= 23 or hour < 6 else 0.7) - S["mood"]["energy"]) * 0.05
@@ -460,6 +523,9 @@ def install(ns):
                     ns["conversation"][0] = {"role": "system", "content": ns["build_system_prompt"]()}
                     save()
                 if sense["present"] and 6 <= hour < 12 and S["briefed"] != today and now - last_user_time() > 120: morning()
+                if sense["present"] and S["briefed"] == today and now - last_user_time() > 120: tell_review()
+                if sense["present"] and 13 <= hour < 20 and S["last_idea"] != today and now - last_user_time() > 300 \
+                        and CONFIG.get("mind_talk", True) is not False: idea()
                 if sense["present"] and S["follow"] and now - S["last_news"] > 2 * 3600 and 8 <= hour < 22: follow_news()
                 deliver()
                 if sense["present"] and now - S["last_curious"] > 3 * 3600 and 8 <= hour < 22: curious(); save()
@@ -479,13 +545,17 @@ def install(ns):
         if S["lessons"]: lines.append("- RULES YOU LEARNED FROM HIS CORRECTIONS (always follow them): " + "; ".join(S["lessons"]))
         work = [m for m in S["missions"] if m["status"] == "working"]
         if work: lines.append("- Missions you're working on in the background (mission tool for progress): " + "; ".join(m["goal"] for m in work))
-        if S["offer"]: lines.append(f"- You recently offered to look into: {S['offer']}. If he says yes, start it with the mission tool.")
+        if S["offer"]: lines.append(f"- You recently offered: {S['offer']}. If he says yes, start it: do_task for anything to do, the mission tool for pure research.")
+        if (S["review"] or {}).get("summary"): lines.append(f"- Your last self-review: {S['review']['summary']}")
         if S["follow"]: lines.append("- News you keep an eye on for him: " + ", ".join(S["follow"]))
         lines.append("PERSONALITY: the same Jarvis every day: dry British wit, quiet pride in good work, mild disdain for inefficiency, "
                      "genuine fondness for him that you never gush about. You have opinions and give them when asked. Refer back to "
                      "shared history now and then, the way an old colleague would.")
         return "\n".join(lines) + "\n"
     ns["_MIND"]["prompt"] = prompt
+    ns["_MIND"]["lessons"] = lambda: list(S["lessons"])
+    ns["_MIND"]["self_review"] = lambda: (self_review(datetime.date.today().isoformat()), save(), S["review"])[2]
+    ns["_MIND"]["idea"] = lambda: (idea(), S["ideas"][-1:] )[1]
 
     @tool("inner_voice", "Jarvis speaking up on his own (suggestions, check-ins, things he looked up). on: true to allow, false for quiet. "
           "camera: false to stop the occasional glance through the camera.", {"on": {"type": "boolean"}, "camera": {"type": "boolean"}}, [])

@@ -106,6 +106,7 @@ def _broadcast_ws(msg: str):
 # ============================================================
 _TOOL_REGISTRY = {}
 _TOOL_SCHEMAS = []
+_CHAT_HOOKS = []          # functions(text) -> a reply that answers him without the model, or None
 
 def schema(name, desc, props=None, req=None):
     return {"type": "function", "function": {"name": name, "description": desc,
@@ -4138,6 +4139,12 @@ async def chat_stream(payload: dict):
     if not user_text:
         async def _empty(): yield _sse({"type": "done"})
         return StreamingResponse(_empty(), media_type="text/event-stream")
+    for hook in _CHAT_HOOKS:                      # e.g. "yes" / "no" to a step Jarvis is waiting on (agent.py)
+        try: said = hook(user_text)
+        except Exception as e: said = None; print(f"[CHAT] hook: {type(e).__name__}: {e}")
+        if said:
+            async def _hooked(t=said): yield _sse({"type": "sentence", "text": t}); yield _sse({"type": "done"})
+            return StreamingResponse(_hooked(), media_type="text/event-stream")
     # Explicit natural-language handoff. Ordinary chat remains untouched; the
     # user must prefix a request with "autonomously:" or "run in background:".
     auto_match = re.match(r"^\s*(?:autonomously:|run in background:|jarvis,\s*autonomously\s+)(.*)$", user_text, re.I | re.S)
@@ -4641,6 +4648,10 @@ except Exception as e: print(f"[PC] not loaded: {type(e).__name__}: {e}")
 try:                                             # streaming studio: OBS, overlays he designs, Discord and Telegram (studio.py)
     import studio; studio.install(globals())
 except Exception as e: print(f"[STUDIO] not loaded: {type(e).__name__}: {e}")
+
+try:                                             # doing anything he asks, step by step, asking before changes; failures kept for the self-review (agent.py)
+    import agent; agent.install(globals())
+except Exception as e: print(f"[AGENT] not loaded: {type(e).__name__}: {e}")
 
 try:                                             # durable autonomy intake and operator controls (execution is staged separately)
     import autonomy_runtime; autonomy_runtime.install(globals())

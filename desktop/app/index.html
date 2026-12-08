@@ -1600,6 +1600,7 @@ function addMsg(text, who) {
 }
 function setState(s) {
   appState = s; if (window.__jvOnState) window.__jvOnState(s);   // music and news go quiet while he listens and talks
+  window.dispatchEvent(new CustomEvent('jv-state', { detail: s }));   // fx.js: the wake pulse and the thinking rings
   reportUi();
   stateEl.className = ''; stateEl.classList.add(s);
   const labels = { idle: 'BOOTING', standby: 'STANDBY', listening: 'LISTENING', thinking: 'PROCESSING', speaking: 'RESPONDING', session: 'LISTENING', muted: 'MUTED' };
@@ -1717,6 +1718,7 @@ function connectWS() {
       else if (data.startsWith('callend:')) { window.__jvInCall = false; }
       else if (/^(globe|plan|recap|gesture|panels|holo|feeds|music|desk|xray|persona):/.test(data)) { if (window.__jvExtra) window.__jvExtra(data); else (window.__jvExtraQ = window.__jvExtraQ || []).push(data); }
       else if (data.startsWith('nav:')) { try { navMessage(JSON.parse(data.slice(4))); } catch (e) { console.warn('[NAV]', e); } }
+      else if (data.startsWith('fx:')) { try { const d = JSON.parse(data.slice(3)); if (window.__jvFx) window.__jvFx(d); else (window.__jvFxQ = window.__jvFxQ || []).push(d); } catch (e) { console.warn('[FX]', e); } }
       else if (data.startsWith('look_request:')) { handleLookRequest(data.slice(13)); }
       else if (data.startsWith('identify_request:')) { handleIdentifyRequest(data.slice(17)); }
       else if (data.startsWith('enroll_request:')) {
@@ -2396,6 +2398,8 @@ unlockAudio(); setInterval(() => { if ([audioCtx, audioCaptureCtx].some(c => c &
   window.__jvCommand = text => handleCommand(text);     // gestures can answer for him (thumbs up = "yes")
   // the globe, plan and recap cards, system gauges and gestures live in hud_extra.js; if it fails, Jarvis still works
   import('/hud_extra.js').catch(e => console.error('[HUD+] could not load hud_extra.js', e));
+  // boot sequence, thinking rings, mission board, holographic cards, approvals, glitches and pulses (fx.js)
+  import('/fx.js').catch(e => console.error('[FX] could not load fx.js', e));
   const _setStateIdle = setState;
   setState = function (s) { _setStateIdle(s); if (s !== 'standby') wake(); };
   setInterval(() => {

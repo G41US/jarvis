@@ -19,6 +19,12 @@ def fake_groq(**kw):
         out = ({"thought": "look it up", "tool": "search_web", "input": "best budget laptops 2026"} if steps == 0 else
                {"tool": "finish", "result": "Get the ThinkPad E14: best keyboard and battery for the money.", "summary": "The ThinkPad E14 wins."})
     elif "corrected you" in sysmsg: out = {"lesson": "When he asks about a place, give news for that exact place."}
+    elif "reviewing your own day" in sysmsg:
+        assert "search_web" in kw["messages"][1]["content"] and "couldn't do" in kw["messages"][1]["content"]
+        out = {"lessons": ["Retry a failed search with simpler words."], "improve": ["Learn to read PDFs he drops on the desktop."],
+               "summary": "A middling day."}
+    elif "ONE genuinely useful" in sysmsg: out = {"idea": "You rename screenshots by hand every day. Want me to do it automatically?",
+                                                 "goal": "rename new screenshots by date"}
     else: out = {}
     return types.SimpleNamespace(choices=[types.SimpleNamespace(message=types.SimpleNamespace(content=json.dumps(out)))])
 
@@ -60,4 +66,17 @@ REG["lessons"](action="forget", text="all"); assert "Nothing yet" in REG["lesson
 
 ns["_MIND"]["heard"]("What's happening in France?")
 assert "France" in ns["_MIND"]["prompt"]()
+
+# the nightly self-review: a failed tool and a "can't" become a rule (into the prompt) and an improvement, told in the morning
+ns["_FAILURES"] = [{"at": time.time(), "tool": "search_web", "args": {"query": "x"}, "result": "Couldn't execute search_web."}]
+with sqlite3.connect(db) as c:
+    c.execute("INSERT INTO messages (role, content, ts) VALUES ('user', 'read this pdf for me', datetime('now', '-5 minutes'))")
+    c.execute("INSERT INTO messages (role, content, ts) VALUES ('assistant', 'I can''t read PDFs yet.', datetime('now', '-5 minutes'))")
+r = ns["_MIND"]["self_review"]()
+assert r["failed"] == 1 and r["couldnt"] == 1 and r["improve"], r
+assert "Retry a failed search" in ns["_MIND"]["prompt"](), "review lesson not in the prompt"
+# an idea of his own, offered once
+ns["_MIND"]["idea"]()
+assert any("rename screenshots" in m for m in sent), sent
+assert "rename new screenshots by date" in ns["_MIND"]["prompt"]()
 print("mind agent OK")

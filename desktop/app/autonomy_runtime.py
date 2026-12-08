@@ -403,6 +403,10 @@ class AutonomyRuntime:
         except Exception as exc:
             summary = f"I finished the research but couldn't write it up ({type(exc).__name__})."
         self.store.audit("run_summary", {"summary": summary}, run_id=run_id)
+        fx = self.ns.get("_FX")
+        if callable(fx):
+            try: fx("result", title="Research done", text=summary)
+            except Exception: pass
         say = self.ns.get("_broadcast_ws")
         if callable(say):
             try: say("proactive:" + f"Background job done. {summary}")
