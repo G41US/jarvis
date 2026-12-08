@@ -219,6 +219,25 @@ class AutonomyStore:
                         {"approval_id": approval_id, "approved": bool(approved), "expires_at": expires_at})
         return approval_id
 
+
+    def get_approval(self, approval_id: str) -> Optional[dict]:
+        with self._connect() as db:
+            row = db.execute("SELECT * FROM autonomy_approvals WHERE approval_id=?", (approval_id,)).fetchone()
+            return dict(row) if row else None
+
+    def resolve_approval(self, approval_id: str, approved: bool) -> bool:
+        with self._connect() as db:
+            cur = db.execute(
+                """UPDATE autonomy_approvals SET approved=?
+                   WHERE approval_id=? AND consumed_at IS NULL AND expires_at>?""",
+                (int(bool(approved)), approval_id, time.time()),
+            )
+            if cur.rowcount:
+                row = db.execute("SELECT run_id FROM autonomy_approvals WHERE approval_id=?", (approval_id,)).fetchone()
+                self._audit(db, row["run_id"] if row else None, None,
+                            "approval_resolved", {"approval_id": approval_id, "approved": bool(approved)})
+            return cur.rowcount == 1
+
     def consume_approval(self, approval_id: str, action_digest: str) -> bool:
         now = time.time()
         with self._connect() as db:
