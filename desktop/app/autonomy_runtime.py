@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import threading
 import time
 from typing import Any
@@ -16,7 +15,7 @@ from typing import Any
 from autonomy_models import ActionClass, ExecutionPlan, PlanStep
 from autonomy_governor import AutonomyGovernor
 from autonomy_store import AutonomyStore
-from autonomy_model_router import AutonomyModelRouter, ModelRouteError
+from autonomy_model_router import AutonomyModelRouter
 
 
 class AutonomyRequestError(ValueError):
@@ -138,7 +137,13 @@ class AutonomyRuntime:
         ]
         try:
             raw = self.model_router.complete(messages, task="planner", temperature=0.1, max_tokens=1000)
-            cleaned = re.sub(r"^\\s*\x60\x60\x60(?:json)?\\s*|\\s*\x60\x60\x60\\s*$", "", raw.strip(), flags=re.I)
+            cleaned = raw.strip()
+            if cleaned.startswith("```"):
+                lines = cleaned.splitlines()
+                lines = lines[1:] if lines else lines
+                if lines and lines[-1].strip() == "```":
+                    lines = lines[:-1]
+                cleaned = "\\n".join(lines).strip()
             proposed = json.loads(cleaned)
             if not isinstance(proposed, dict) or not isinstance(proposed.get("steps"), list):
                 raise ValueError("Planner response must contain a steps array.")
