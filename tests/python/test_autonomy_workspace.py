@@ -71,5 +71,11 @@ class WorkspaceExecutorTests(unittest.TestCase):
         self.assertEqual((self.root / "conflict.txt").read_text(), "external edit")
 
 
+    def test_protected_metadata_and_key_files_are_blocked(self):
+        for path in (".env", ".git/config", ".ssh/id_rsa", "certs/private.pem", ".npmrc"):
+            with self.subTest(path=path), self.assertRaises(WorkspaceError):
+                self.exec.read_file(path)
+
+
 if __name__ == "__main__":
     unittest.main()
