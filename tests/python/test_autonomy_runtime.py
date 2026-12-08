@@ -2,6 +2,7 @@ import os
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "desktop", "app"))
 
@@ -14,13 +15,21 @@ class AutonomyRuntimeTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.db = os.path.join(self.tmp.name, "jarvis.db")
         self.old_enabled = os.environ.get("JARVIS_AUTONOMY_ENABLED")
+        self.old_workspace = os.environ.get("JARVIS_AUTONOMY_WORKSPACE")
+        self.workspace = os.path.join(self.tmp.name, "project")
+        os.makedirs(os.path.join(self.workspace, "tests"))
         os.environ["JARVIS_AUTONOMY_ENABLED"] = "1"
+        os.environ["JARVIS_AUTONOMY_WORKSPACE"] = self.workspace
 
     def tearDown(self):
         if self.old_enabled is None:
             os.environ.pop("JARVIS_AUTONOMY_ENABLED", None)
         else:
             os.environ["JARVIS_AUTONOMY_ENABLED"] = self.old_enabled
+        if self.old_workspace is None:
+            os.environ.pop("JARVIS_AUTONOMY_WORKSPACE", None)
+        else:
+            os.environ["JARVIS_AUTONOMY_WORKSPACE"] = self.old_workspace
         self.tmp.cleanup()
 
     def runtime(self):
@@ -121,6 +130,55 @@ class AutonomyRuntimeTests(unittest.TestCase):
         self.assertTrue(runtime.set_paused(False)["paused"] is False)
         result = runtime.create_run({"goal": "Research", "steps": [{"tool_name": "search_web"}]})
         self.assertEqual(result["status"], "queued")
+
+
+    def test_workspace_write_is_confined_and_postcondition_verified(self):
+        runtime = self.runtime()
+        result = runtime.create_run({
+            "goal": "Write a file",
+            "steps": [{"tool_name": "workspace_write_file",
+                       "arguments": {"path": "src/demo.py", "text": "print('hello')\n"},
+                       "action_class": "read"}],
+        }, "workspace")
+        runtime._execute_run(result["run_id"])
+        run = runtime.store.get_run(result["run_id"])
+        self.assertEqual(run["status"], "completed")
+        self.assertTrue(run["steps"][0]["result"]["verified"])
+        self.assertTrue(os.path.isfile(os.path.join(self.workspace, "src", "demo.py")))
+
+    def test_test_execution_waits_for_persistent_operator_approval(self):
+        runtime = self.runtime()
+        Path(os.path.join(self.workspace, "tests", "test_ok.py")).write_text(
+            "import unittest\nclass T(unittest.TestCase):\n def test_ok(self): self.assertTrue(True)\n")
+        result = runtime.create_run({
+            "goal": "Run project tests",
+            "steps": [{"tool_name": "workspace_run_tests",
+                       "arguments": {"test_path": "tests", "timeout_seconds": 20}}],
+        }, "workspace")
+        runtime._execute_run(result["run_id"])
+        waiting = runtime.store.get_run(result["run_id"])
+        self.assertEqual(waiting["status"], "waiting_approval")
+        pending = runtime.pending_approvals()
+        self.assertEqual(len(pending), 1)
+        resolved = runtime.resolve_approval(pending[0]["approval_id"], True)
+        self.assertTrue(resolved["approved"])
+        runtime._execute_run(result["run_id"])
+        completed = runtime.store.get_run(result["run_id"])
+        self.assertEqual(completed["status"], "completed")
+        self.assertTrue(completed["steps"][0]["result"]["passed"])
+
+    def test_workspace_plan_cannot_claim_read_class_for_a_write(self):
+        runtime = self.runtime()
+        result = runtime.create_run({
+            "goal": "Write a file",
+            "steps": [{"tool_name": "workspace_write_file",
+                       "arguments": {"path": "../outside.txt", "text": "x"},
+                       "action_class": "read"}],
+        }, "workspace")
+        runtime._execute_run(result["run_id"])
+        run = runtime.store.get_run(result["run_id"])
+        self.assertEqual(run["status"], "failed")
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "outside.txt")))
 
 
 if __name__ == "__main__":
