@@ -7,6 +7,7 @@ access or external publishing are exposed by this adapter.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -89,7 +90,7 @@ class WorkspaceExecutor:
             raise WorkspaceError("Only UTF-8 text files are supported.") from exc
         return {"path": path, "text": text, "sha256": self._digest(data), "bytes": len(data)}
 
-    def write_file(self, path: str, text: str) -> dict:
+    def write_file(self, path: str, text: str, backup_key: str | None = None) -> dict:
         if not isinstance(text, str) or len(text.encode("utf-8")) > MAX_TEXT_BYTES:
             raise WorkspaceError("Write content must be UTF-8 text no larger than 1 MB.")
         target = self._path(path)
@@ -98,7 +99,26 @@ class WorkspaceExecutor:
         target.parent.mkdir(parents=True, exist_ok=True)
         old = target.read_bytes() if target.exists() else None
         backup = None
-        if old is not None:
+        previous_exists = old is not None
+        manifest_path = None
+        if backup_key:
+            safe_key = hashlib.sha256(str(backup_key).encode("utf-8")).hexdigest()
+            manifest_path = self.backup_root / (safe_key + ".json")
+            if manifest_path.is_file():
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                previous_exists = bool(manifest.get("previous_exists"))
+                backup = self.backup_root / manifest["backup_name"] if manifest.get("backup_name") else None
+            else:
+                backup_name = safe_key + ".bak" if old is not None else None
+                if old is not None:
+                    backup = self.backup_root / backup_name
+                    backup.write_bytes(old)
+                manifest = {"previous_exists": previous_exists, "backup_name": backup_name,
+                            "previous_sha256": self._digest(old) if old is not None else None}
+                temp_manifest = manifest_path.with_suffix(".tmp")
+                temp_manifest.write_text(json.dumps(manifest), encoding="utf-8")
+                os.replace(temp_manifest, manifest_path)
+        elif old is not None:
             stamp = f"{int(time.time() * 1000)}-{self._digest(old)[:12]}"
             backup = self.backup_root / (stamp + ".bak")
             backup.write_bytes(old)
@@ -116,7 +136,8 @@ class WorkspaceExecutor:
             raise WorkspaceError("Write verification failed: file bytes differ after atomic replacement.")
         return {"path": path, "sha256": self._digest(actual), "bytes": len(actual),
                 "backup": str(backup.relative_to(self.root)) if backup else None,
-                "previous_sha256": self._digest(old) if old is not None else None,
+                "previous_sha256": manifest.get("previous_sha256") if backup_key else (self._digest(old) if old is not None else None),
+                "previous_exists": previous_exists, "backup_key": backup_key,
                 "verified": True}
 
     def run_tests(self, test_path: str = "tests", timeout_seconds: int = 120) -> dict:
@@ -156,8 +177,18 @@ class WorkspaceExecutor:
         if not target.is_file() or self._digest(target.read_bytes()) != result.get("sha256"):
             return {"rolled_back": False, "reason": "File changed since the autonomous write; left untouched."}
         backup = result.get("backup")
-        if backup:
-            backup_name = Path(backup).name
+        if result.get("backup_key"):
+            safe_key = hashlib.sha256(str(result["backup_key"]).encode("utf-8")).hexdigest()
+            manifest_path = self.backup_root / (safe_key + ".json")
+            if not manifest_path.is_file():
+                return {"rolled_back": False, "reason": "Original-state manifest is missing."}
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            backup = manifest.get("backup_name")
+            previous_exists = bool(manifest.get("previous_exists"))
+        else:
+            previous_exists = bool(backup)
+        if previous_exists:
+            backup_name = Path(backup or "").name
             source = (self.backup_root / backup_name).resolve(strict=False)
             if source.parent != self.backup_root or not source.is_file():
                 return {"rolled_back": False, "reason": "Backup is missing or invalid."}
