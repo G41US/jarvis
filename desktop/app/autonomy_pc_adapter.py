@@ -107,6 +107,8 @@ small,.muted{color:#94a7bd}.status{font-weight:650}#error{color:#ff9d9d}
 <section><h2>Runtime</h2><div id="runtime" class="status">Loading…</div><button onclick="refresh()">Refresh</button>
 <button onclick="pause(true)">Pause</button><button onclick="pause(false)">Resume</button></section>
 <section><h2>Plan a research task</h2><textarea id="goal" placeholder="Research current options for…"></textarea><p><button class="primary" onclick="plan()">Generate plan and queue</button></p><pre id="planresult"></pre></section>
+<section><h2>Workspace coding task</h2><textarea id="workspacegoal" placeholder="Describe the code change or project task. Workspace must be configured in JARVIS settings."></textarea><p><button class="primary" onclick="workspacePlan()">Plan and queue workspace task</button></p><pre id="workspaceresult"></pre></section>
+<section><h2>Approval inbox</h2><div id="approvals">No pending approvals.</div></section>
 <section><h2>PC control</h2><textarea id="pctask" placeholder="Describe the task to perform on this PC…"></textarea><p><button class="primary" onclick="pcstart()">Start PC task</button><button onclick="pcstop()">Stop</button><button onclick="pcapprove()">Approve one pending risky step</button></p><div id="pcstatus" class="status">Loading…</div><pre id="pclog"></pre></section>
 <section><h2>Recent runs</h2><pre id="runs">Loading…</pre></section><p id="error"></p>
 <script>
@@ -114,6 +116,8 @@ async function api(path,body){const r=await fetch(path,{method:body===undefined?
 async function refresh(){try{const [s,r,p]=await Promise.all([api('/autonomy/status'),api('/autonomy/runs'),api('/autonomy/pc/status')]);document.querySelector('#runtime').textContent=JSON.stringify(s,null,2);document.querySelector('#runs').textContent=JSON.stringify(r.runs,null,2);document.querySelector('#pcstatus').textContent=JSON.stringify(p,null,2);document.querySelector('#pclog').textContent=(p.log||[]).join('\n');document.querySelector('#error').textContent=''}catch(e){document.querySelector('#error').textContent=e.message}}
 async function pause(v){try{await api('/autonomy/pause',{paused:v});await refresh()}catch(e){document.querySelector('#error').textContent=e.message}}
 async function plan(){try{const d=await api('/autonomy/plan',{goal:document.querySelector('#goal').value});document.querySelector('#planresult').textContent=JSON.stringify(d,null,2);await refresh()}catch(e){document.querySelector('#error').textContent=e.message}}
+async function workspacePlan(){try{const d=await api('/autonomy/workspace/plan',{goal:document.querySelector('#workspacegoal').value});document.querySelector('#workspaceresult').textContent=JSON.stringify(d,null,2);await refresh()}catch(e){document.querySelector('#error').textContent=e.message}}
+async function resolveApproval(id,approved){try{await api('/autonomy/approvals/'+id+'/resolve',{approved});await refresh()}catch(e){document.querySelector('#error').textContent=e.message}}
 async function pcstart(){try{const d=await api('/autonomy/pc/start',{task:document.querySelector('#pctask').value});document.querySelector('#pclog').textContent=JSON.stringify(d,null,2);await refresh()}catch(e){document.querySelector('#error').textContent=e.message}}
 async function pcstop(){try{await api('/autonomy/pc/stop',{});await refresh()}catch(e){document.querySelector('#error').textContent=e.message}}
 async function pcapprove(){try{await api('/autonomy/pc/continue',{confirmed:true});await refresh()}catch(e){document.querySelector('#error').textContent=e.message}}
