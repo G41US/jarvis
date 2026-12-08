@@ -11,11 +11,16 @@ import threading
 import time
 from typing import Any
 
-from fastapi import HTTPException
-
 from autonomy_models import ActionClass, ExecutionPlan, PlanStep
 from autonomy_governor import AutonomyGovernor
 from autonomy_store import AutonomyStore
+
+
+class AutonomyRequestError(ValueError):
+    def __init__(self, status_code: int, detail: str):
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
 
 
 READ_ONLY_TOOLS = frozenset({
@@ -51,13 +56,13 @@ class AutonomyRuntime:
 
     def create_run(self, payload: dict) -> dict:
         if not self.enabled:
-            raise HTTPException(status_code=409, detail="Autonomy is disabled. Set JARVIS_AUTONOMY_ENABLED=1 and restart JARVIS.")
+            raise AutonomyRequestError(409, "Autonomy is disabled. Set JARVIS_AUTONOMY_ENABLED=1 and restart JARVIS.")
         if self.paused:
             raise HTTPException(status_code=409, detail="Autonomy is paused.")
         goal = str(payload.get("goal") or "").strip()
         raw_steps = payload.get("steps")
         if not goal or not isinstance(raw_steps, list) or not raw_steps:
-            raise HTTPException(status_code=422, detail="Provide a goal and at least one proposed read-only step.")
+            raise AutonomyRequestError(422, "Provide a goal and at least one proposed read-only step.")
         if len(raw_steps) > self.governor.max_steps:
             raise HTTPException(status_code=422, detail="Plan exceeds the configured step budget.")
 
@@ -126,9 +131,14 @@ def install(namespace: dict[str, Any]) -> None:
             raise HTTPException(status_code=404, detail="Autonomy run not found.")
         return run
 
+    from fastapi import HTTPException
+
     @app.post("/autonomy/runs")
     async def autonomy_create_run(payload: dict):
-        return runtime.create_run(payload)
+        try:
+            return runtime.create_run(payload)
+        except AutonomyRequestError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
     @app.post("/autonomy/pause")
     async def autonomy_pause(payload: dict):
