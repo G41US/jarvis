@@ -43,7 +43,8 @@ class PCAdapterTests(unittest.TestCase):
         try:
             from autonomy_pc_adapter import install
             app = FakeApp()
-            install({"app": app, "_PC_CONTROL_RUN": run,
+            runtime = types.SimpleNamespace(enabled=True, paused=False)
+            install({"app": app, "_PC_CONTROL_RUN": run, "_AUTONOMY_RUNTIME": runtime,
                      "_TOOL_REGISTRY": {"use_computer": call} if call else {}})
             return app
         finally:
