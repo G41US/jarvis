@@ -251,3 +251,31 @@ The staged runtime now includes a single background worker. When
 Operator endpoints now also include
 `POST /autonomy/runs/{run_id}/cancel`. This remains a bounded research-only
 execution profile; it is not yet a general PC automation or coding agent.
+
+
+## Hybrid model routing update (2026-12-08)
+
+`desktop/app/autonomy_model_router.py` now provides task-aware model routing for
+the autonomy planner. It supports:
+
+- `auto`: existing Groq first, configured OpenAI-compatible cloud endpoint next,
+  then the existing local Ollama model.
+- Explicit `groq`, `ollama`, or `openai-compatible` preference.
+- Per-task model overrides, e.g. planner-specific model selection.
+- Configurable fallback; the default is local fallback.
+- An independent interface: model output is untrusted proposed plan data and is
+  still validated by the read-only tool allowlist and deterministic governor.
+
+Optional environment configuration:
+
+- `JARVIS_AUTONOMY_PROVIDER=auto|groq|ollama|openai-compatible`
+- `JARVIS_AUTONOMY_BASE_URL=https://provider.example/v1`
+- `JARVIS_AUTONOMY_API_KEY=...`
+- `JARVIS_AUTONOMY_MODEL=...`
+- `JARVIS_AUTONOMY_MODEL_PLANNER=...`
+- `JARVIS_AUTONOMY_FALLBACK=local|none`
+
+The new `POST /autonomy/plan` endpoint asks the selected model to propose a
+research plan, validates every proposed tool against the narrow allowlist, and
+queues only valid plans. This is a model-assisted read-only research planner,
+not yet the unrestricted PC agent or general coding executor.
