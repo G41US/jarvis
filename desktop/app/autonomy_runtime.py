@@ -321,4 +321,11 @@ def install(namespace: dict[str, Any]) -> None:
             raise HTTPException(status_code=422, detail="paused must be a boolean.")
         return runtime.set_paused(payload["paused"])
 
-    print("[AUTONOMY] control plane loaded; only allowlisted read-only research tools can execute.")
+    try:
+        from autonomy_pc_adapter import install as install_pc_adapter
+        install_pc_adapter(namespace)
+        print("[AUTONOMY] governed PC-control adapter loaded; existing per-action confirmation remains enabled.")
+    except Exception as exc:
+        print(f"[AUTONOMY] PC adapter unavailable: {type(exc).__name__}: {exc}")
+
+    print("[AUTONOMY] control plane loaded; research worker remains read-only.")
