@@ -132,6 +132,12 @@ class AutonomyRuntime:
         if not self.enabled or (self.worker and self.worker.is_alive()):
             return
         self.stop_event.clear()
+        # Runs paused only because the previous server process stopped are safe
+        # to re-queue; operator-paused intake remains controlled by self.paused.
+        for item in self.store.list_runs(limit=100):
+            if item["status"] == "paused":
+                self.store.update_run(item["run_id"], "queued", error=None)
+                self.store.audit("run_requeued_after_restart", {}, run_id=item["run_id"])
         self.worker = threading.Thread(target=self._worker_loop, name="jarvis-autonomy-worker", daemon=True)
         self.worker.start()
         print("[AUTONOMY] read-only background worker started.")
