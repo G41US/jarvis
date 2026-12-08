@@ -14,8 +14,9 @@ class ModelRouteError(RuntimeError):
 
 
 class AutonomyModelRouter:
-    def __init__(self, namespace: dict[str, Any], environ=None):
+    def __init__(self, namespace: dict[str, Any], environ=None, http_post=None):
         self.ns = namespace
+        self.http_post = http_post
         self.env = environ if environ is not None else os.environ
         self.provider = self.env.get("JARVIS_AUTONOMY_PROVIDER", "auto").strip().lower()
         if self.provider not in {"auto", "groq", "ollama", "openai-compatible"}:
@@ -79,12 +80,16 @@ class AutonomyModelRouter:
     def _openai_compatible(self, messages: list, task: str, temperature: float, max_tokens: int) -> str:
         if not self.endpoint or not self.default_model:
             raise ModelRouteError("Configure JARVIS_AUTONOMY_BASE_URL and JARVIS_AUTONOMY_MODEL.")
-        import requests
+        if self.http_post is None:
+            import requests
+            http_post = requests.post
+        else:
+            http_post = self.http_post
         url = self.endpoint if self.endpoint.endswith("/chat/completions") else self.endpoint + "/chat/completions"
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = "Bearer " + self.api_key
-        response = requests.post(
+        response = http_post(
             url, headers=headers,
             json={
                 "model": self._model(task, "openai-compatible"),
