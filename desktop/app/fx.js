@@ -2,13 +2,13 @@
 // reports his state ("jv-state" events); this turns them into moments: a boot sequence when he starts, a pulse when he's woken,
 // orbiting rings while he thinks, a live mission board for jobs he's doing on his own, holographic cards that fly in for answers,
 // ideas and "may I?" questions, a red glitch when something fails, a gold pulse when a job lands, and a CRT power-down on quit.
-// Everything is CSS/SVG (no extra canvas), sits above the face and below the side card, and steps aside for reduced motion.
+// The effects around the face are made of the face's own gold dots (window.__jvDots in index.html); cards arrive on a stream of
+// those dots flying out of the face. It all sits above the face and below the side card, and steps aside for reduced motion.
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const CX = '50%', CY = '46%';                 // the face's centre on the PC layout
 
 document.head.appendChild(el('style', null, `
   #fx { position: fixed; inset: 0; pointer-events: none; z-index: 6; --gold: #f5c97a; --gold-hi: #ffe7b0; --red: #ff4d3d; --ink: #0b0805;
@@ -16,59 +16,18 @@ document.head.appendChild(el('style', null, `
   #fx * { box-sizing: border-box; }
   .fx-mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
 
-  /* ---------- boot ---------- */
-  #fx-boot { position: fixed; inset: 0; z-index: 40; background: radial-gradient(circle at ${CX} ${CY}, #120c05 0%, #000 62%); pointer-events: auto;
-    display: grid; place-items: center; clip-path: circle(150% at ${CX} ${CY}); }
-  #fx-boot.open { clip-path: circle(0% at ${CX} ${CY}); transition: clip-path 1.1s cubic-bezier(.7, 0, .2, 1); }
-  #fx-boot svg { position: absolute; left: ${CX}; top: ${CY}; width: min(78vmin, 760px); height: min(78vmin, 760px); transform: translate(-50%, -50%); overflow: visible; }
-  #fx-boot circle { fill: none; stroke: var(--gold); stroke-linecap: round; }
-  #fx-boot .r { stroke-dasharray: var(--len); stroke-dashoffset: var(--len); animation: fxDraw 1.5s cubic-bezier(.3, .7, .2, 1) forwards; }
-  #fx-boot .spin { transform-origin: 50% 50%; animation: fxDraw 1.5s cubic-bezier(.3, .7, .2, 1) forwards, fxSpin 9s linear infinite; }
-  @keyframes fxDraw { to { stroke-dashoffset: 0; } }
-  @keyframes fxSpin { to { transform: rotate(360deg); } }
-  #fx-boot .title { position: absolute; left: ${CX}; top: ${CY}; transform: translate(-50%, -50%); text-align: center; }
-  #fx-boot .title b { display: block; font: 300 clamp(34px, 5.2vw, 72px)/1 'Saira'; letter-spacing: .42em; margin-right: -.42em; color: var(--gold-hi);
-    text-shadow: 0 0 24px rgba(245, 201, 122, .55); opacity: 0; animation: fxIn .9s .55s forwards; }
-  #fx-boot .title i { display: block; margin-top: 14px; font: 500 12px/1 'Saira'; letter-spacing: .34em; text-transform: uppercase; color: #8c7a62;
-    font-style: normal; opacity: 0; animation: fxIn .9s .9s forwards; }
-  @keyframes fxIn { from { opacity: 0; filter: blur(8px); letter-spacing: .8em; } to { opacity: 1; filter: none; } }
-  #fx-boot .checks { position: absolute; left: 48px; bottom: 54px; font-size: 12px; line-height: 1.9; color: #8c7a62; letter-spacing: .06em; }
-  #fx-boot .checks div { opacity: 0; transform: translateX(-8px); animation: fxRow .35s forwards; }
-  #fx-boot .checks b { color: var(--gold); font-weight: 600; margin-left: 10px; }
+  /* ---------- boot: the face assembles from dots (index.html); here only the system checks tick in, bottom left ---------- */
+  #fx-checks { position: fixed; left: 48px; bottom: 54px; font-size: 12px; line-height: 1.9; color: #8c7a62; letter-spacing: .06em; animation: fxFade .6s 3.4s forwards; }
+  #fx-checks div { opacity: 0; transform: translateX(-8px); animation: fxRow .35s forwards; }
+  #fx-checks b { color: var(--gold); font-weight: 600; margin-left: 10px; }
   @keyframes fxRow { to { opacity: 1; transform: none; } }
-  #fx-boot .bar { position: absolute; left: ${CX}; bottom: 64px; width: 240px; height: 2px; transform: translateX(-50%); background: rgba(245, 201, 122, .14); overflow: hidden; }
-  #fx-boot .bar i { display: block; height: 100%; width: 0; background: var(--gold); box-shadow: 0 0 12px var(--gold); animation: fxBar 2.2s .2s cubic-bezier(.4, 0, .2, 1) forwards; }
-  @keyframes fxBar { to { width: 100%; } }
-  #fx-boot .scan { position: absolute; left: 0; right: 0; height: 120px; top: -120px;
-    background: linear-gradient(180deg, transparent, rgba(245, 201, 122, .10) 70%, rgba(255, 231, 176, .55) 98%, transparent);
-    animation: fxScan 1.6s .1s cubic-bezier(.5, 0, .3, 1) forwards; }
-  @keyframes fxScan { to { top: 100%; } }
-
-  /* ---------- wake pulse / success pulse ---------- */
-  .fx-ring { position: fixed; left: ${CX}; top: ${CY}; width: 34vmin; height: 34vmin; margin: -17vmin 0 0 -17vmin; border-radius: 50%;
-    border: 2px solid var(--gold); box-shadow: 0 0 30px rgba(245, 201, 122, .55), inset 0 0 30px rgba(245, 201, 122, .25);
-    animation: fxRing 1.1s cubic-bezier(.15, .7, .3, 1) forwards; }
-  .fx-ring.late { animation-delay: .16s; opacity: 0; border-width: 1px; }
-  @keyframes fxRing { from { transform: scale(.55); opacity: .95; } to { transform: scale(2.6); opacity: 0; } }
+  @keyframes fxFade { to { opacity: 0; } }
+  @keyframes fxIn { from { opacity: 0; filter: blur(8px); } to { opacity: 1; filter: none; } }
+  #fx-dots { position: fixed; inset: 0; width: 100vw; height: 100vh; }
   .fx-vignette { position: fixed; inset: 0; animation: fxVig 1.3s ease-out forwards; }
   .fx-vignette.gold { box-shadow: inset 0 0 18vmin rgba(245, 201, 122, .42); }
   .fx-vignette.red { box-shadow: inset 0 0 22vmin rgba(255, 60, 45, .5); animation-duration: .8s; }
   @keyframes fxVig { from { opacity: 1; } to { opacity: 0; } }
-
-  /* ---------- thinking: orbiting arcs and a data stream ---------- */
-  #fx-think { position: fixed; left: ${CX}; top: ${CY}; width: 62vmin; height: 62vmin; transform: translate(-50%, -50%) scale(.92); opacity: 0;
-    transition: opacity .5s, transform .7s cubic-bezier(.2, .8, .2, 1); }
-  #fx-think.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-  #fx-think svg { width: 100%; height: 100%; overflow: visible; }
-  #fx-think circle { fill: none; stroke: var(--gold); transform-origin: 50% 50%; }
-  #fx-think .a1 { stroke-width: 1.4; stroke-dasharray: 90 380; animation: fxSpin 2.4s linear infinite; filter: drop-shadow(0 0 6px var(--gold)); }
-  #fx-think .a2 { stroke-width: 1; stroke-dasharray: 40 60 12 120; opacity: .7; animation: fxSpin 5s linear infinite reverse; }
-  #fx-think .a3 { stroke-width: 3; stroke-dasharray: 2 14; opacity: .45; animation: fxSpin 14s linear infinite; }
-  #fx-think .stream { position: absolute; top: 8%; bottom: 8%; width: 70px; overflow: hidden; font-size: 10px; line-height: 1.5; color: rgba(245, 201, 122, .55);
-    -webkit-mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent); mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent); }
-  #fx-think .stream.l { left: -96px; text-align: right; } #fx-think .stream.r { right: -96px; }
-  #fx-think .stream div { animation: fxRise 3.2s linear infinite; }
-  @keyframes fxRise { from { transform: translateY(40%); } to { transform: translateY(-60%); } }
 
   /* ---------- mission board and cards (right column) ---------- */
   #fx-col { position: fixed; right: 40px; top: 170px; width: min(360px, 30vw); display: flex; flex-direction: column; gap: 14px; max-height: calc(100vh - 290px); }
@@ -127,26 +86,17 @@ document.head.appendChild(el('style', null, `
   @keyframes fxOk { 30% { box-shadow: 0 0 60px rgba(245, 201, 122, .8); border-color: var(--gold); } to { opacity: 0; transform: translateY(16px) scale(.97); } }
 
   /* ---------- errors ---------- */
-  body.fx-glitch #three { animation: fxGlitch .55s steps(2) both; }
-  @keyframes fxGlitch { 0% { transform: translate(0); filter: none; } 15% { transform: translate(-6px, 2px); filter: hue-rotate(-40deg) saturate(3) drop-shadow(5px 0 0 rgba(255, 50, 40, .8)); }
-    30% { transform: translate(5px, -2px) skewX(-4deg); filter: drop-shadow(-5px 0 0 rgba(255, 50, 40, .7)); } 45% { transform: translate(-2px, 0); filter: brightness(1.6); }
-    60% { transform: translate(3px, 1px); filter: hue-rotate(-30deg) saturate(2.4); } 100% { transform: none; filter: none; } }
-  .fx-slices { position: fixed; inset: 0; background: repeating-linear-gradient(180deg, rgba(255, 60, 45, .10) 0 3px, transparent 3px 11px);
-    animation: fxSlices .55s steps(4) forwards; }
-  @keyframes fxSlices { 0% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(22px); opacity: 0; } }
   .fx-toast { position: fixed; left: 50%; top: 26px; transform: translateX(-50%); padding: 8px 14px; border-radius: 999px; font: 600 12px/1 'Saira';
     letter-spacing: .14em; text-transform: uppercase; color: #fff; background: rgba(140, 22, 14, .82); border: 1px solid rgba(255, 90, 70, .6);
     box-shadow: 0 0 24px rgba(255, 60, 45, .45); animation: fxToast 2.6s ease forwards; }
   @keyframes fxToast { 0% { opacity: 0; transform: translate(-50%, -8px); } 10%, 80% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; } }
 
   /* ---------- power-down ---------- */
-  #fx-off { position: fixed; inset: 0; z-index: 41; background: #000; opacity: 0; animation: fxOffBg .25s 1s forwards; display: grid; place-items: center; }
-  body.fx-off #three, body.fx-off #bg-rings, body.fx-off #bg-halo { animation: fxCrt 1.05s cubic-bezier(.6, 0, .9, .4) forwards; transform-origin: ${CX} ${CY}; }
-  @keyframes fxCrt { 0% { transform: none; filter: none; } 55% { transform: scale(1.02, .006); filter: brightness(4); } 85% { transform: scale(.002, .006); filter: brightness(6); } 100% { transform: scale(0); opacity: 0; } }
+  #fx-off { position: fixed; inset: 0; z-index: 41; background: #000; opacity: 0; animation: fxOffBg .45s 1.05s forwards; display: grid; place-items: center; }
   @keyframes fxOffBg { to { opacity: 1; } }
   #fx-off b { font: 300 22px/1 'Saira'; letter-spacing: .5em; color: #5a4a36; opacity: 0; animation: fxIn .6s 1.15s forwards; }
 
-  @media (prefers-reduced-motion: reduce) { #fx * { animation-duration: .01s !important; animation-iteration-count: 1 !important; } #fx-think { display: none; } }
+  @media (prefers-reduced-motion: reduce) { #fx * { animation-duration: .01s !important; animation-iteration-count: 1 !important; } }
   @media (max-width: 900px) { #fx-col { right: 16px; width: calc(100vw - 32px); top: auto; bottom: 120px; } #fx-ask { left: 16px; width: calc(100vw - 32px); top: 90px; } }
 `));
 
@@ -168,57 +118,70 @@ function tone(seq) {                      // tiny UI sounds: [[freq, ms], ...]
   } catch { }
 }
 
-// ============ boot: rings draw in, the name resolves, system checks tick, then an iris opens onto the face ============
+const dots = () => window.__jvDots;      // index.html's dot effects (absent until the 3D face is up)
+
+// ============ boot: the face assembles itself out of a swirl of dots (index.html does that); the system checks tick in ============
 function boot() {
   if (calm || window.__jvFxBooted) return; window.__jvFxBooted = true;
-  const b = el('div'); b.id = 'fx-boot';
-  const rings = [[46, 1.2, ''], [42, .6, ''], [38, 2.4, 'spin'], [30, .8, ''], [49, .5, 'spin']];
-  b.innerHTML = `<svg viewBox="0 0 100 100">${rings.map(([r, w, c], i) => {
-    const len = (2 * Math.PI * r).toFixed(1);
-    return `<circle class="r ${c}" cx="50" cy="50" r="${r}" stroke-width="${w * 0.12}" style="--len:${len};animation-delay:${i * 0.12}s${c ? `, ${i * 0.12}s` : ''};${c ? `stroke-dasharray:${(len / 9).toFixed(1)} ${(len / 18).toFixed(1)}` : ''};opacity:${0.35 + i * 0.12}"/>`;
-  }).join('')}</svg>
-  <div class="scan"></div>
-  <div class="title"><b>JARVIS</b><i>Just A Rather Very Intelligent System</i></div>
-  <div class="checks fx-mono"></div><div class="bar"><i></i></div>`;
-  root.appendChild(b);
-  const checks = ['CORE SYSTEMS', 'VOICE & HEARING', 'VISION', 'MEMORY', 'INNER VOICE', 'AUTONOMY'];
-  checks.forEach((c, i) => { const r = el('div', null, `${c}<b>ONLINE</b>`); r.style.animationDelay = (0.5 + i * 0.26) + 's'; b.querySelector('.checks').appendChild(r); });
+  const c = el('div', 'fx-mono'); c.id = 'fx-checks'; root.appendChild(c);
+  ['CORE SYSTEMS', 'VOICE & HEARING', 'VISION', 'MEMORY', 'INNER VOICE', 'AUTONOMY'].forEach((t, i) => {
+    const r = el('div', null, `${t}<b>ONLINE</b>`); r.style.animationDelay = (0.4 + i * 0.26) + 's'; c.appendChild(r); });
   tone([[220, 380, .03], [330, 380, .03], [440, 600, .035]]);
-  later(2600, () => { b.classList.add('open'); tone([[660, 160, .03], [990, 420, .03]]); });
-  later(3800, () => b.remove());
+  later(1900, () => tone([[660, 160, .03], [990, 420, .03]]));
+  later(4200, () => c.remove());
 }
 
-// ============ wake and success pulses ============
+// ============ wake and success: shockwave rings of dots from the face ============
 function pulse(kind) {
-  root.appendChild(el('div', 'fx-ring')); const r2 = el('div', 'fx-ring late'); root.appendChild(r2);
-  if (kind === 'success') { flash('gold', 1300); tone([[784, 140], [1175, 360]]); }
-  later(1400, () => root.querySelectorAll('.fx-ring').forEach(r => r.remove()));
+  const d = dots(); if (!d) return;
+  if (kind === 'success') { d.ring(0xffe2a0, 0, 1, 1.1); d.ring(0xffd783, 0.14, 0.8, 1.25); d.ring(0xffcf7a, 0.28, 0.6, 1.4); flash('gold', 1300); tone([[784, 140], [1175, 360]]); }
+  else { d.ring(0xffd783, 0, 0.9); d.ring(0xffe2a0, 0.16, 0.55, 1.15); }
 }
 
-// ============ thinking ============
-const think = el('div'); think.id = 'fx-think';
-const glyphs = () => Array.from({ length: 40 }, () => Math.random().toString(16).slice(2, 8).toUpperCase()).join('<br>');
-think.innerHTML = `<svg viewBox="0 0 100 100"><circle class="a3" cx="50" cy="50" r="49"/><circle class="a2" cx="50" cy="50" r="46"/><circle class="a1" cx="50" cy="50" r="43"/></svg>
-  <div class="stream l fx-mono"><div>${glyphs()}</div></div><div class="stream r fx-mono"><div style="animation-delay:-1.6s">${glyphs()}</div></div>`;
-root.appendChild(think);
-let thinkUntil = 0, pageThinking = false;
-function syncThink() { think.classList.toggle('on', pageThinking || Date.now() < thinkUntil); }
-setInterval(syncThink, 500);
+// ============ thinking (his background jobs; the page's own "thinking" state is read by index.html directly) ============
+const think = (ms = 5000) => dots()?.think(ms);
 
-// ============ errors ============
+// ============ errors: the face's dots shiver red ============
 let lastErr = 0;
 function glitch(text) {
   if (Date.now() - lastErr < 2500) return; lastErr = Date.now();
-  document.body.classList.add('fx-glitch'); const s = el('div', 'fx-slices'); root.appendChild(s); flash('red', 800);
+  dots()?.glitch(); flash('red', 800);
   if (text) { const t = el('div', 'fx-toast', esc(text)); root.appendChild(t); later(2700, () => t.remove()); }
   tone([[140, 90, .05], [110, 160, .05]]);
-  later(600, () => { document.body.classList.remove('fx-glitch'); s.remove(); });
 }
 
-// ============ power-down ============
+// ============ power-down: the face breaks into dust, then black ============
 function shutdown() {
-  document.body.classList.add('fx-off'); const o = el('div', null, '<b>JARVIS OFFLINE</b>'); o.id = 'fx-off'; root.appendChild(o);
+  dots()?.disperse(); const o = el('div', null, '<b>JARVIS OFFLINE</b>'); o.id = 'fx-off'; root.appendChild(o);
   tone([[440, 200, .03], [220, 500, .03]]);
+}
+
+// ============ a stream of gold dots flying out of the face to whatever just appeared ============
+const cv = el('canvas'); cv.id = 'fx-dots'; root.prepend(cv);
+const g2 = cv.getContext('2d'), flying = [];
+const sprite = (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'), r = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+  r.addColorStop(0, 'rgba(255,248,225,1)'); r.addColorStop(0.25, 'rgba(255,215,131,.8)'); r.addColorStop(1, 'rgba(255,200,110,0)'); g.fillStyle = r; g.fillRect(0, 0, 32, 32); return c; })();
+function stream(node, n = 90) {
+  if (calm) return;
+  const from = dots()?.center(); if (!from) return;
+  const pr = (node.offsetParent || document.body).getBoundingClientRect(), t0 = performance.now();      // where the card settles (its fly-in transform aside)
+  const box = { left: pr.left + node.offsetLeft, top: pr.top + node.offsetTop, width: node.offsetWidth, height: node.offsetHeight };
+  for (let i = 0; i < n; i++) {
+    const tx = box.left + Math.random() * box.width, ty = box.top + Math.random() * box.height;
+    const mx = (from.x + tx) / 2 + (Math.random() - 0.5) * 220, my = Math.min(from.y, ty) - 60 - Math.random() * 140;    // arc up and over
+    flying.push({ x0: from.x + (Math.random() - 0.5) * 60, y0: from.y + (Math.random() - 0.5) * 80, mx, my, tx, ty, at: t0 + i * 6, dur: 520 + Math.random() * 260, s: 5 + Math.random() * 7 });
+  }
+  if (flying.length === n) requestAnimationFrame(drawDots);
+}
+function drawDots() {
+  const w = cv.width = innerWidth * devicePixelRatio, h = cv.height = innerHeight * devicePixelRatio, now = performance.now();
+  g2.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0); g2.clearRect(0, 0, w, h); g2.globalCompositeOperation = 'lighter';
+  for (let i = flying.length - 1; i >= 0; i--) {
+    const p = flying[i], k = (now - p.at) / p.dur; if (k < 0) continue; if (k >= 1) { flying.splice(i, 1); continue; }
+    const e = 1 - Math.pow(1 - k, 2), u = 1 - e, x = u * u * p.x0 + 2 * u * e * p.mx + e * e * p.tx, y = u * u * p.y0 + 2 * u * e * p.my + e * e * p.ty;
+    g2.globalAlpha = Math.min(1, k * 6) * (1 - Math.max(0, k - 0.8) * 5); g2.drawImage(sprite, x - p.s / 2, y - p.s / 2, p.s, p.s);
+  }
+  if (flying.length) requestAnimationFrame(drawDots); else g2.clearRect(0, 0, w, h);
 }
 
 // ============ cards ============
@@ -230,7 +193,7 @@ function card(kind, html, holdMs, cls = '') {
   col.appendChild(c);
   const cards = [...col.querySelectorAll('.fx-card:not(#fx-board):not(.out)')]; if (cards.length > 2) cards[0].close?.();   // the board and two cards fit
   if (holdMs) later(holdMs, () => c.isConnected && close());
-  tone([[880, 90, .025], [1320, 160, .025]]);
+  tone([[880, 90, .025], [1320, 160, .025]]); stream(c);
   return c;
 }
 const now = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -257,7 +220,7 @@ function ask(id, goal, text, resolve, seconds = 300) {
     <div class="what">${esc(text)}</div><div class="why">${esc(goal)}</div>
     <div class="fx-btns"><button class="go">Allow</button><button>Deny</button></div>
     <div class="hint">or just say "yes" or "no"</div><div class="timer" style="--t:${seconds}s"></div>`);
-  askBox.appendChild(c); asking.set(id, { node: c, resolve });
+  askBox.appendChild(c); asking.set(id, { node: c, resolve }); stream(c);
   const [yes, no] = c.querySelectorAll('.fx-btns button');
   yes.onclick = () => { resolve(true); settle(id, true); }; no.onclick = () => { resolve(false); settle(id, false); };
   tone([[523, 120, .04], [659, 120, .04], [523, 260, .04]]);
@@ -312,8 +275,8 @@ setInterval(pollAutonomy, 4000);
 // ============ the socket's fx messages ============
 window.__jvFx = d => {
   switch (d.kind) {
-    case 'task': upsert(d.task, { goal: d.goal, status: 'working', at: Date.now() }); thinkUntil = Date.now() + 4000; break;
-    case 'thinking': thinkUntil = Date.now() + 5000; upsert(d.task, { status: 'working' }); break;
+    case 'task': upsert(d.task, { goal: d.goal, status: 'working', at: Date.now() }); think(4000); break;
+    case 'thinking': think(5000); upsert(d.task, { status: 'working' }); break;
     case 'step': upsert(d.task, { steps: (tasks.get(d.task)?.steps || 0) + 1, last: d.text }); if (!d.ok) glitch(d.tool?.replace(/_/g, ' ') + " didn't work"); break;
     case 'approve': upsert(d.task, { status: 'waiting', last: 'waiting for you' }); ask(d.id, d.goal, d.text, ok => agentAnswer(d.id, ok)); break;
     case 'approved': case 'denied': settle(d.id, d.kind === 'approved'); upsert(d.task, { status: 'working' }); break;
@@ -331,12 +294,12 @@ window.__jvFx = d => {
 };
 for (const m of window.__jvFxQ || []) window.__jvFx(m); window.__jvFxQ = [];
 
-// his state from the page: a pulse when he's woken, the rings while he thinks
+// his state from the page: a ring of dots when he's woken
 let lastState = '';
 addEventListener('jv-state', e => {
   const s = e.detail;
   if ((s === 'listening' || s === 'session') && (lastState === 'standby' || lastState === 'idle' || lastState === '')) pulse('wake');
-  pageThinking = s === 'thinking'; syncThink(); lastState = s;
+  lastState = s;
 });
 
 // jobs already running when the page opened
@@ -346,4 +309,4 @@ fetch('/agent/tasks').then(r => r.json()).then(j => (j.tasks || []).forEach(t =>
 })).catch(() => { });
 
 boot();
-window.__jvFxDemo = { boot: () => { window.__jvFxBooted = false; boot(); }, pulse, glitch, shutdown, resultCard, ideaCard, reviewCard, ask, think: on => { pageThinking = on; syncThink(); } };
+window.__jvFxDemo = { boot: () => { window.__jvFxBooted = false; boot(); dots()?.assemble(); }, pulse, glitch, shutdown, resultCard, ideaCard, reviewCard, ask, think: on => think(on ? 60000 : 0), stream };
