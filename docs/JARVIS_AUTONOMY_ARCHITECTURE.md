@@ -279,3 +279,38 @@ The new `POST /autonomy/plan` endpoint asks the selected model to propose a
 research plan, validates every proposed tool against the narrow allowlist, and
 queues only valid plans. This is a model-assisted read-only research planner,
 not yet the unrestricted PC agent or general coding executor.
+
+
+## 10. Current implementation status (December 2026)
+
+The feature branch now includes a durable read-only research worker, model-routed
+planning, run history and operator controls, plus a local autonomy dashboard at
+`/autonomy/dashboard`. The dashboard exposes runtime status, plan intake,
+run history, pause/resume, and PC task controls.
+
+PC task execution is an adapter over the existing `pc_control.py` tool. It does
+not implement a second mouse/keyboard engine and does not bypass its screenshot
+loop, step/time limits, stop flag, PyAutoGUI failsafe, or per-risky-step
+confirmation. Starting a task always passes `confirmed=False`; the adapter's
+explicit continue endpoint approves one pending risky step only. Keep the
+dashboard bound to the local JARVIS service; do not expose these unauthenticated
+operator endpoints to a public network.
+
+The research worker still allows only `search_web`, `news_headlines`, and
+`wikipedia`. `fetch_page` remains excluded. A URL validation utility and
+tests now reject non-HTTP(S), credential-bearing, local/private/reserved,
+non-global, and non-standard-port targets. This validation is not yet a
+complete safe-fetch implementation: before enabling `fetch_page`, the fetcher
+must revalidate every redirect, cap response size and time, and pin the validated
+destination IP at connection time to prevent DNS-rebinding/TOCTOU bypasses.
+
+The existing model router is used by the research planner and reports provider
+availability without revealing credentials. The normal conversational stream
+and all pre-existing desktop features remain on their existing code paths.
+A full automatic chat-to-task handoff, workspace file-edit executor, coding/test
+executor, independent postcondition verifier, approval inbox, and real desktop
+acceptance run remain follow-on work; the dashboard is an operator surface, not
+proof that those capabilities have been completed.
+
+The Android build workflow now ignores desktop autonomy, tests, docs, and the
+autonomy test workflow, avoiding unnecessary APK builds for desktop-only work.
