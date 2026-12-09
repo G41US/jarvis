@@ -60,9 +60,8 @@ def assess_target(host: str, ports: list[int], scope: list[str]) -> dict:
         raise ScopeError(f"Choose between 1 and {MAX_PORTS} ports.")
     normalized = []
     for value in ports:
-        if isinstance(value, bool): raise ScopeError("Ports must be integers.")
-        try: port = int(value)
-        except (TypeError, ValueError) as exc: raise ScopeError("Ports must be integers.") from exc
+        if type(value) is not int: raise ScopeError("Ports must be JSON integers.")
+        port = value
         if port < 1 or port > 65535 or port in normalized: raise ScopeError("Ports must be unique integers from 1 to 65535.")
         normalized.append(port)
     addresses = _resolve(host)
@@ -97,6 +96,23 @@ def install(namespace: dict[str, Any]) -> None:
     def scope():
         try: return _configured_scope(namespace)
         except ScopeError as exc: raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    register_tool = namespace.get("tool")
+    if callable(register_tool):
+        @register_tool("cyber_asset_inventory", "Perform a bounded TCP service inventory against an explicitly allowlisted asset. JARVIS must obtain user confirmation before running this network assessment.",
+                       {"target": {"type": "string", "description": "Exact authorized hostname or IP"}, "ports": {"type": "array", "items": {"type": "integer"}, "description": "Up to 12 TCP ports; defaults to a conservative common-port set"}}, ["target"])
+        def _cyber_asset_inventory(target: str, ports: list[int] | None = None):
+            allowed = _configured_scope(namespace)
+            if not allowed: return "Cyber scope is empty. Configure authorized targets first."
+            result = assess_target(target, ports if ports is not None else list(DEFAULT_PORTS), allowed)
+            runtime = namespace.get("_AUTONOMY_RUNTIME")
+            if runtime is not None:
+                runtime.store.audit("cyber_asset_assessment", {
+                    "target": result["target"], "resolved_addresses": result["resolved_addresses"],
+                    "ports_checked": result["ports_checked"], "open_services": result["open_services"],
+                    "method": result["method"],
+                })
+            return result
 
     @app.get("/cyber/status")
     async def cyber_status(request: Request):
