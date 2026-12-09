@@ -115,7 +115,8 @@
   body.st-muted { --state: #8c6a62; }
   html, body { background: #000; font-family: 'Saira', system-ui, sans-serif; }
   #bg-base { background: radial-gradient(ellipse at 50% 42%, #140f08 0%, #080604 45%, #000 80%); }
-  #bg-rings, #bg-halo, #bg-floor { opacity: .45; }
+  #bg-halo, #bg-floor { opacity: .45; }
+  #bg-rings { display: none; }     /* line rings showed as a still picture before the dot face formed */
   #log, #state, #mic-level, #partial-text, #debug { display: none !important; }
 
   #pc-hello { position: absolute; top: 40px; left: 48px; pointer-events: none; }
@@ -464,8 +465,8 @@ const dotFx = (() => {
   // the face on screen, whichever it is: root (effects go in here and move with the face), its dots, their middle and size
   function face() {
     let f = null;
-    if (scanFace) f = { root: scanFace.turn, cloud: scanFace.dots, mid: ZERO, span: 2.0, spark: [], orbit: null };
-    else if (particleFx && particleFx.cloud && avatarModel && particleFx.cloud.parent === avatarModel) {
+    if (scanFace) f = { root: scanFace.turn, cloud: scanFace.dots, occ: scanFace.occluder, mid: ZERO, span: 2.0, spark: [], orbit: null };
+    else if (particleFx && particleFx.cloud && avatarModel && avatarModel.visible && particleFx.cloud.parent === avatarModel) {
       const x = particleFx; f = { root: avatarModel, cloud: x.cloud, mid: x.mid, span: x.span, spark: x.spark, orbit: x.orbit };
     }
     if (!f) return cache = null;
@@ -474,7 +475,7 @@ const dotFx = (() => {
   const add = (f, o, renderOrder = 2) => { o.frustumCulled = false; o.userData.fx = true; o.renderOrder = renderOrder; f.root.add(o); return o; };
   const copyDots = (f, arr) => { const m = f.cloud.material.clone(); m.opacity = 1; m.userData = {};
     const g = pts(arr); g.setAttribute('color', f.cloud.geometry.attributes.color); return add(f, new THREE.Points(g, m)); };
-  const hideFace = (f, on) => { f.cloud.visible = !on; f.spark.forEach(s => s.visible = !on); };
+  const hideFace = (f, on) => { f.cloud.visible = !on; f.spark.forEach(s => s.visible = !on); if (f.occ) f.occ.visible = !on; };   // the occluder too, or it cuts holes in the swirl
 
   function assemble() {               // the face pops out of a swirl of the same dots
     const f = face(); if (!f) return;
@@ -943,7 +944,7 @@ function doSwap(url) {
   avatarLoader.load(url, (gltf) => {
     if (myToken !== avatarLoadToken) { disposeAvatar(gltf.scene); return; }
     if (pendingSwapUrl) { const next = pendingSwapUrl; pendingSwapUrl = null; disposeAvatar(gltf.scene); doSwap(next); return; }
-    avatarModel = gltf.scene;
+    avatarModel = gltf.scene; if (scanPending || window.__jvScan) avatarModel.visible = false;
     avatarModel.userData.jvBeard = /kofi/i.test(url);       // his face gets a beard (makeBeard)
     const morphReport = {};
     avatarModel.traverse((child) => {
@@ -1094,7 +1095,7 @@ function buildScanFace(gltf) {
   occluder.renderOrder = -1; occluder.frustumCulled = false;     // hides the dots on the far side of the head, as a solid head would
   const turn = new THREE.Group(); turn.add(occluder, dots);
   const holder = new THREE.Group(); holder.position.set(0, HEAD_CENTER_Y + 0.02, 0); holder.scale.setScalar(HEAD_UNITS * 1.12 / 2.35); holder.add(turn);
-  const S = { M, computeV, place, pg, og, mat, turn, holder, dots, lis: 0, spk: 0, env: 0, envS: 0, nod: 0, brow: 0, syl: 0, shape: {}, blink: { next: 2, at: -1 }, fade: 0 };
+  const S = { M, computeV, place, pg, og, mat, turn, holder, dots, occluder, lis: 0, spk: 0, env: 0, envS: 0, nod: 0, brow: 0, syl: 0, shape: {}, blink: { next: 2, at: -1 }, fade: 0 };
   return S;
 }
 // the mouth shapes he makes, picked a syllable at a time while the sound is on (lips meet on m/b/p, round on oo, wide on ee...)
@@ -1193,20 +1194,23 @@ function updateScanFace(S, dt, t) {
 let faceDimA = 1;           // a card opened full size, or the wall of cards: the face steps back and dims, it never vanishes
 function avatarAlphaForScan() { faceDimA += ((window.__jvFaceDim ? 0.2 : 1) - faceDimA) * 0.08; return window.__jvFaceOff ? 0 : faceDimA; }
 window.__jvScanUpdate = null;
+var scanPending = true;      // until the face scan is up (or fails), the stand-in avatar stays hidden
+function showAvatarInstead() { if (!scanPending) return; scanPending = false; if (avatarModel && !window.__jvScan) avatarModel.visible = true; }
 (function loadScanFace() {
   const ktx = new KTX2Loader().setTranscoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/basis/').detectSupport(renderer);
   new GLTFLoader().setKTX2Loader(ktx).setMeshoptDecoder(MeshoptDecoder).load(SCAN_URL, gltf => {
     try {
       const S = buildScanFace(gltf); if (!S) return;
-      window.__jvScan = true; pendingSwapUrl = null;
+      window.__jvScan = true; pendingSwapUrl = null; scanPending = false;
       if (avatarModel) avatarModel.visible = false;
       particles.visible = false;                  // a clean face: no dust around it
       faceGroup.add(S.holder);
       window.__jvScanUpdate = (dt, t) => updateScanFace(S, dt, t); scanFace = S;
       try { window.dispatchEvent(new CustomEvent('jv-avatar-ready', { detail: 'scan' })); } catch (e) {}
       console.log('[FACE] face scan ready');
-    } catch (e) { console.warn('[FACE] scan face failed; keeping the avatar', e); }
-  }, undefined, e => console.warn('[FACE] face scan unavailable (offline?); keeping the avatar', e));
+    } catch (e) { console.warn('[FACE] scan face failed; keeping the avatar', e); showAvatarInstead(); }
+  }, undefined, e => { console.warn('[FACE] face scan unavailable (offline?); keeping the avatar', e); showAvatarInstead(); });
+  setTimeout(showAvatarInstead, 12000);           // slow connection: don't leave an empty screen
 })();
 loadAvatar((window.__jvFaceFor && window.__jvFaceFor(null)) || AVATAR_FEMALE);
 

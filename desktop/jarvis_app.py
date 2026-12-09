@@ -7,7 +7,7 @@ Everything the user owns (memory, their key in .env, downloaded voices, settings
   Windows  %APPDATA%\\Jarvis          Mac  ~/Library/Application Support/Jarvis
 Run from source for testing:  python desktop/jarvis_app.py
 """
-import os, sys, shutil, socket, subprocess, threading, time, webbrowser
+import os, re, sys, shutil, socket, subprocess, threading, time, webbrowser
 
 FROZEN = getattr(sys, "frozen", False)
 BUNDLE = getattr(sys, "_MEIPASS", os.path.join(os.path.dirname(os.path.abspath(__file__)), "app"))
@@ -98,7 +98,8 @@ def open_window(home, hidden=False):
     """Returns the window's process when we own it, else None (opened in the normal browser)."""
     if os.environ.get("JARVIS_NO_WINDOW"): return None   # headless: the build check, or a home server
     splash = os.path.join(home, "starting.html")
-    with open(splash, "w", encoding="utf-8") as f: f.write(SPLASH)
+    page = SPLASH if not os.path.exists(os.path.join(home, "jarvis.db")) else re.sub(r"<small>.*?</small>", "", SPLASH)   # "first start" only on the first start
+    with open(splash, "w", encoding="utf-8") as f: f.write(page)
     start = URL if port_open() else "file:///" + splash.replace(os.sep, "/").lstrip("/")
     exe = find_browser()
     if not exe:
