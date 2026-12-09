@@ -776,9 +776,12 @@ def _gemini_create(**kw):
     import requests
     from types import SimpleNamespace as NS
     body = {k: kw[k] for k in ("messages", "tools", "tool_choice", "temperature", "max_tokens") if kw.get(k) is not None}
-    body["model"] = GEMINI_MODEL
-    r = requests.post("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", json=body, timeout=90,
-                      headers={"Authorization": f"Bearer {GEMINI_KEY}"})
+    body["reasoning_effort"] = "low"   # Gemini thinks at length by default; low keeps replies quick
+    for model in dict.fromkeys((GEMINI_MODEL, "gemini-flash-lite-latest")):   # the lite model when the main one is busy (503) or gone (404)
+        body["model"] = model
+        r = requests.post("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", json=body, timeout=90,
+                          headers={"Authorization": f"Bearer {GEMINI_KEY}"})
+        if r.status_code not in (404, 503): break
     if r.status_code == 429: _GEMINI_REST["until"] = time.time() + 60
     if r.status_code >= 400: raise RuntimeError(f"Gemini {r.status_code}: {r.text[:200]}")
     msg = r.json()["choices"][0]["message"]
@@ -4513,7 +4516,7 @@ async def setup_status():
 async def setup_key(payload: dict = Body(...)):
     global GROQ_API_KEY, groq_client, GEMINI_KEY
     key = ((payload.get("key") or "").strip().strip('"').strip("'").split() or [""])[0]
-    if key.startswith("AIza") and len(key) > 30:          # a Google Gemini key: the stand-in brain and screen reader
+    if key.startswith(("AIza", "AQ.")) and len(key) > 30:   # a Google Gemini key (old AIza or new AQ. format): the stand-in brain and screen reader
         try:
             import requests
             ok = (await asyncio.to_thread(requests.get, "https://generativelanguage.googleapis.com/v1beta/openai/models",
@@ -4550,8 +4553,8 @@ async def setup_gemini_page():
     return HTMLResponse("""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Gemini key</title>
 <body style="background:#0b0b0d;color:#f3e6cc;font:16px system-ui;display:grid;place-items:center;min-height:100vh;margin:0">
 <div style="width:min(460px,90vw)"><h2 style="color:#f5c97a;margin:0 0 6px">Gemini key for Jarvis</h2>
-<p style="color:#a89a80;margin:0 0 18px">Paste the key from aistudio.google.com (it starts with AIza). Jarvis uses it when Groq's free allowance runs out.</p>
-<input id=k type=password autocomplete=off placeholder="AIza..." style="width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #5a4a2a;background:#16140f;color:#fff;font-size:16px">
+<p style="color:#a89a80;margin:0 0 18px">Paste the key from aistudio.google.com (it starts with AQ. or AIza). Jarvis uses it when Groq's free allowance runs out.</p>
+<input id=k type=password autocomplete=off placeholder="AQ... or AIza..." style="width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #5a4a2a;background:#16140f;color:#fff;font-size:16px">
 <button id=b style="margin-top:12px;width:100%;padding:12px;border:0;border-radius:10px;background:#f5c97a;color:#111;font-weight:700;font-size:16px">Save</button>
 <p id=m style="min-height:22px"></p></div>
 <script>b.onclick=async()=>{m.textContent='Checking...';const r=await(await fetch('/setup/key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:k.value})})).json();
