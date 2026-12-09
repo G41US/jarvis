@@ -42,6 +42,36 @@ def _elements(limit=90, budget=1.5):
     except Exception as e:
         print(f"[PC] elements: {type(e).__name__}"); return []
 
+def _windows():
+    """Titles of the open windows, front one first: lets him bring up the right one, and works out where things are without a picture."""
+    if not WIN: return []
+    try:
+        import uiautomation as auto
+        front = auto.GetForegroundControl().GetTopLevelControl().Name or ""
+        names = [w.Name for w in auto.GetRootControl().GetChildren() if w.ControlTypeName == "WindowControl" and w.Name and w.Name != "JARVIS"]
+        return ([front] if front else []) + [n for n in names if n != front][:14]
+    except Exception: return []
+
+def _focus(title, wait=6.0):
+    """Bring the window whose title contains `title` to the front, waiting for it to appear (a just-launched app takes a moment)."""
+    if not WIN or not title: return False
+    import uiautomation as auto
+    end = time.time() + wait
+    while time.time() < end:
+        try:
+            w = auto.WindowControl(searchDepth=1, SubName=title)
+            if w.Exists(0, 0):
+                try: w.SetActive()
+                except Exception: pass
+                try: w.SetFocus()
+                except Exception: pass
+                time.sleep(0.25)
+                front = auto.GetForegroundControl().GetTopLevelControl().Name or ""
+                if title.lower() in front.lower(): return True
+        except Exception: pass
+        time.sleep(0.3)
+    return False
+
 def _snapshot(elements):
     """Screenshot with every clickable thing boxed and numbered (the model picks a number, not a guessed spot)."""
     from PIL import ImageGrab, ImageDraw
@@ -61,16 +91,34 @@ Steps so far: {log}
 The screenshot shows the screen now ({w}x{h}). Clickable things are boxed in pink and numbered:
 {elements}
 Choose the ONE next action. Reply with JSON only, no other text:
-{{"thought": "<short>", "action": "click|double_click|right_click|type|key|scroll|open|wait|done|fail",
+{{"thought": "<short>", "action": "click|double_click|right_click|type|key|scroll|open|focus|wait|done|fail",
  "element": <number or null>, "x": <x on the screenshot if no element fits, else null>, "y": <y or null>,
  "text": "<text to type, or app/website to open>", "keys": "<e.g. ctrl+s, enter, alt+tab>", "amount": <scroll clicks, minus = down>,
  "risky": <true if this click or key sends, pays, buys, deletes, posts, installs or can't be undone>, "say": "<when done or failing: one short line for the user>"}}
-Prefer keyboard shortcuts when they're reliable. To type into a field, click it first. If the task is finished, action done."""
+Open windows (front first): {windows}
+To bring up an open window: action focus, text = part of its title. Prefer keyboard shortcuts when they're reliable.
+To type into a field, click it first. If the task is finished, action done."""
 
 def _ask_model(describe, task, elements, data_url, size):
     els = "\n".join(f"[{i}] {e['type']} {e['name']!r}" for i, e in enumerate(elements, 1)) or "(none listed: use x and y)"
-    raw = describe(data_url, PROMPT.format(task=task, log="; ".join(RUN["log"][-8:]) or "none", w=size[0], h=size[1], elements=els))
+    raw = describe(data_url, PROMPT.format(task=task, log="; ".join(RUN["log"][-8:]) or "none", w=size[0], h=size[1], elements=els,
+                                           windows="; ".join(_windows()) or "unknown"))
     if not raw: return None
+    m = re.search(r"\{.*\}", raw, re.S)
+    try: return json.loads(m.group(0)) if m else None
+    except Exception: return None
+
+def _ask_text(ns, task, elements, size):
+    """No picture (the screen-reading AI is busy or at its limit): decide from the window list and the clickable things Windows reports."""
+    els = "\n".join(f"[{i}] {e['type']} {e['name']!r} at {e['box']}" for i, e in enumerate(elements, 1)) or "(none listed)"
+    prompt = PROMPT.replace("The screenshot shows the screen now ({w}x{h}). Clickable things are boxed in pink and numbered:",
+                            "You can't see the screen this time ({w}x{h}); this is what Windows reports in the window in front:")
+    try:
+        r = ns["_groq_create"](model=ns["GROQ_MODEL"], max_tokens=500, temperature=0.1, messages=[{"role": "user", "content": prompt.format(
+            task=task, log="; ".join(RUN["log"][-8:]) or "none", w=size[0], h=size[1], elements=els, windows="; ".join(_windows()) or "unknown")}])
+        raw = r.choices[0].message.content or ""
+    except Exception as e:
+        print(f"[PC] text step: {type(e).__name__}"); return None
     m = re.search(r"\{.*\}", raw, re.S)
     try: return json.loads(m.group(0)) if m else None
     except Exception: return None
@@ -112,6 +160,9 @@ def _do(step, elements, scale):
             pyautogui.press("win" if WIN else "command"); time.sleep(0.6); pyautogui.write(what, interval=0.02); time.sleep(0.8); pyautogui.press("enter")
         time.sleep(2); return f"opened {what}"
     if a == "wait": time.sleep(1.5); return "waited"
+    if a == "focus":
+        what = str(step.get("text") or "")
+        return f"brought up {what}" if _focus(what, wait=3) else f"couldn't find a window called {what}"
     return a
 
 # ---------------- the browser: new tabs and searches, straight in (no screen-reading needed) ----------------
@@ -207,6 +258,7 @@ def install(ns):
                 els = _elements()
                 url, scale, size = _snapshot(els)
                 step = _ask_model(describe, RUN["task"], els, url, size)
+                if step is None: step = _ask_text(ns, RUN["task"], els, size)      # no picture this time: go by what Windows reports
                 if step is None: say("I couldn't read the screen just now, so I've stopped."); return
                 a = (step.get("action") or "").lower()
                 if a == "done": say(step.get("say") or "Done."); return
@@ -257,11 +309,12 @@ def install(ns):
     @tool("type_text",
           "Type text and/or press keys in the window that's in front, without looking at the screen: fast and reliable. "
           "For 'open Notepad and type X': open_app first, then this. keys: a shortcut pressed after the text, e.g. enter, ctrl+s.",
-          {"text": {"type": "string"}, "keys": {"type": "string"}}, [])
-    def type_text(text="", keys=""):
+          {"text": {"type": "string"}, "keys": {"type": "string"}, "window": {"type": "string", "description": "part of the window's title, e.g. Notepad: it's brought to the front first"}}, [])
+    def type_text(text="", keys="", window=""):
         if RUN["busy"]: return "I'm working the screen right now. Say stop first."
         try:
-            time.sleep(0.6)                                            # let a window that was just opened take the keyboard
+            if window and not _focus(window): return f"I couldn't bring up {window} to type into it."
+            if not window: time.sleep(0.6)                             # let a window that was just opened take the keyboard
             done = [_do({"action": "type", "text": text}, [], 1)] if text else []
             if keys: done.append(_do({"action": "key", "keys": keys}, [], 1))
             return ("Done: " + ", then ".join(done) + ".") if done else "Nothing to type."

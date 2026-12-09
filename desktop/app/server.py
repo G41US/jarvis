@@ -4173,6 +4173,10 @@ _Q_OPEN = re.compile(r"^(?:open|launch)(?: up)?(?: the| my)? (.+?)(?: app)?$", r
 _Q_OPEN_TYPE = re.compile(r"^(?:open|launch)(?: up)?(?: the| my)? (.+?)(?: app)?,? and (?:then )?(?:type|write)(?: in| out)? (.+)$", re.I)
 _Q_TYPE_IN = re.compile(r"^(?:type|write)(?: in| out)? (.+?) (?:in|into|on) (?:the |my |a )?(?:new )?(.+?)(?: app)?$", re.I)
 _Q_TYPE = re.compile(r"^type(?! of\b)(?: in| out)? (.+)$", re.I)
+_APP_TITLES = {"notepad": "Notepad", "calc": "Calculator", "chrome": "Chrome", "msedge": "Edge", "firefox": "Firefox", "explorer": "File Explorer",
+               "code": "Visual Studio Code", "mspaint": "Paint", "spotify": "Spotify", "discord": "Discord", "cmd": "Command Prompt",
+               "powershell": "PowerShell", "taskmgr": "Task Manager", "steam": "Steam"}     # what each app's window title contains
+def _app_title(name): return _APP_TITLES.get(_APP_ALIASES.get(name, name), name.title())
 _Q_APP_SOUNDS = {"notes pad": "notepad", "notes part": "notepad", "notes pod": "notepad", "note pad": "notepad", "notepad++": "notepad",
                  "new spot": "notepad", "next part": "notepad", "calculator app": "calculator"}
 
@@ -4203,12 +4207,12 @@ def _quick_reply(text):
     if m and _app_named(m.group(1)):
         opened = run("open_app", name=_app_named(m.group(1)))
         if not opened.lower().startswith("opened"): return opened
-        typed = run("type_text", text=m.group(2).strip(" \"'"))
+        typed = run("type_text", text=m.group(2).strip(" \"'"), window=_app_title(_app_named(m.group(1))))
         return f"{opened.rstrip('.')} and typed it." if typed.startswith("Done") else f"{opened} {typed}"
     m = _Q_TYPE_IN.match(t)                            # "type HTML into Notepad"
     if m and _app_named(m.group(2)):
         opened = run("open_app", name=_app_named(m.group(2)))
-        typed = run("type_text", text=m.group(1).strip(" \"'"))
+        typed = run("type_text", text=m.group(1).strip(" \"'"), window=_app_title(_app_named(m.group(2))))
         return "Typed it." if typed.startswith("Done") else typed
     m = _Q_TYPE.match(t)                               # "type hello": into whatever is in front
     if m: return "Typed it." if run("type_text", text=m.group(1).strip(" \"'")).startswith("Done") else None

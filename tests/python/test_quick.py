@@ -32,7 +32,7 @@ class QuickTests(unittest.TestCase):
         self.assertEqual(q("I want you to open notes part and type in philosophy."), "Opened Notepad and typed it.")
         self.assertEqual(q("Okay, type HTML into the notes pod"), "Typed it.")
         self.assertEqual(q("Open Notes Pad for me."), "Opened Notepad.")
-        self.assertEqual(ran[:2], [("open_app", {"name": "notepad"}), ("type_text", {"text": "philosophy"})])
+        self.assertEqual(ran[:2], [("open_app", {"name": "notepad"}), ("type_text", {"text": "philosophy", "window": "Notepad"})])
         self.assertIsNone(q("type of music do you like"))
 
     def test_time_and_date_need_no_tool(self):
