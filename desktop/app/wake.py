@@ -128,7 +128,29 @@ def notify_server(state):
     return False
 
 
+def watchdog():
+    """If Jarvis itself dies (a crash), start him again; this listener then bows out, as the new Jarvis brings its own."""
+    import threading, subprocess, psutil
+    parent, cmd = int(os.environ.get("JARVIS_PARENT_PID") or 0), os.environ.get("JARVIS_RELAUNCH")
+    if not parent or not cmd: return
+    def up():
+        try: requests.get(f"{SERVER}/setup/status", timeout=3); return True
+        except Exception: return False
+    def loop():
+        while True:
+            time.sleep(10)
+            if psutil.pid_exists(parent): continue
+            time.sleep(5)                       # give a restart that's already happening (an update) a moment
+            if not up():
+                log("Jarvis stopped unexpectedly; starting him again")
+                try: subprocess.Popen(cmd.split("\x1f"), close_fds=True, creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
+                except Exception as e: log(f"couldn't restart Jarvis: {e}")
+            os._exit(0)
+    threading.Thread(target=loop, daemon=True).start()
+
+
 def main():
+    watchdog()
     model = load_model()
     if model is None:
         log("FATAL: could not load the 'hey_jarvis' wake word model. Run once with internet so it can download.")

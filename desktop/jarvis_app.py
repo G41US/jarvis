@@ -188,9 +188,10 @@ def first_run_startup(home):
 
 def start_wake(home):
     cmd = [sys.executable, "--wake"] if FROZEN else [sys.executable, os.path.abspath(__file__), "--wake"]
+    env = dict(os.environ, JARVIS_PARENT_PID=str(os.getpid()), JARVIS_RELAUNCH="\x1f".join(launch_cmd()))   # the listener restarts Jarvis if he crashes
     try:
         log = open(os.path.join(home, "wake.log"), "a", encoding="utf-8")
-        return subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except Exception as e:
         print(f"[APP] wake listener failed: {e}"); return None
 
@@ -317,6 +318,7 @@ def main():
     os.environ["JARVIS_HOME"] = home
     if FROZEN:   # no console window: everything printed goes to a log the user can send when something breaks
         sys.stdout = sys.stderr = open(os.path.join(home, "jarvis.log" if "--wake" not in sys.argv else "wake.log"), "a", encoding="utf-8", buffering=1)
+        import faulthandler; faulthandler.enable(sys.stdout)   # a crash inside a native library still leaves its trace in the log
     if BUNDLE not in sys.path: sys.path.insert(0, BUNDLE)
     os.chdir(home)
 
