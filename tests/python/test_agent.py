@@ -82,6 +82,16 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(ran, [("open_app", {"app": "Notepad"})])
         self.assertFalse(any("May I" in m for m in sent))
 
+    def test_screen_work_is_handed_over_not_claimed_done(self):
+        ns, sent, ran, reg = make_ns([[("use_computer", {"task": "type philosophy in Notepad"})], "I typed it."])
+        ns["CONFIG"] = {"agent_ask_first": False}
+        ns["_exec_tool"] = lambda n, a: ran.append(n) or "On it. I'm driving the screen now: say stop if you need it back."
+        reg["do_task"](goal="open notepad and type philosophy")
+        t = next(iter(ns["_AGENT"]["tasks"].values()))
+        self.assertTrue(wait_for(lambda: t["status"] == "done"))
+        self.assertEqual(ran, ["use_computer"])
+        self.assertFalse(any("I typed it" in m for m in sent))        # the screen run reports for itself
+
     def test_hook_ignores_ordinary_chat(self):
         ns, *_ = make_ns([])
         self.assertIsNone(ns["_CHAT_HOOKS"][0]("yes, what's the weather"))   # nothing waiting: chat as normal

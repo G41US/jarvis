@@ -46,7 +46,7 @@ def _snapshot(elements):
     """Screenshot with every clickable thing boxed and numbered (the model picks a number, not a guessed spot)."""
     from PIL import ImageGrab, ImageDraw
     shot = ImageGrab.grab()
-    scale = min(1.0, 1280 / shot.width)
+    scale = min(1.0, 1024 / shot.width)     # every pixel costs vision tokens, and the free plan allows few per minute
     img = shot.resize((int(shot.width * scale), int(shot.height * scale))) if scale < 1 else shot.copy()
     d = ImageDraw.Draw(img)
     for i, e in enumerate(elements, 1):
@@ -250,8 +250,22 @@ def install(ns):
             if not task: return "What should I do on the screen?"
             if RUN["busy"]: return "I'm still on the last job. Say stop first if you want this one instead."
             RUN.update(task=task, log=[], pending=None, ok_risky=bool(confirmed))
+        RUN["busy"] = True                       # now, not in the thread: a second call a moment later must not start a twin run
         threading.Thread(target=run, daemon=True).start()
         return "On it. I'm driving the screen now: say stop if you need it back."
+
+    @tool("type_text",
+          "Type text and/or press keys in the window that's in front, without looking at the screen: fast and reliable. "
+          "For 'open Notepad and type X': open_app first, then this. keys: a shortcut pressed after the text, e.g. enter, ctrl+s.",
+          {"text": {"type": "string"}, "keys": {"type": "string"}}, [])
+    def type_text(text="", keys=""):
+        if RUN["busy"]: return "I'm working the screen right now. Say stop first."
+        try:
+            time.sleep(0.6)                                            # let a window that was just opened take the keyboard
+            done = [_do({"action": "type", "text": text}, [], 1)] if text else []
+            if keys: done.append(_do({"action": "key", "keys": keys}, [], 1))
+            return ("Done: " + ", then ".join(done) + ".") if done else "Nothing to type."
+        except Exception as e: return f"Couldn't type there: {type(e).__name__}."
 
     @tool("browse",
           "Open a new browser tab and go somewhere or search: 'open a new tab in Chrome and search X', 'search X on YouTube / Amazon / "
@@ -280,7 +294,8 @@ def install(ns):
              r"in (chrome|edge|firefox|explorer|file explorer|settings|excel|word|powerpoint|photoshop|premiere|vs ?code|notepad|outlook|steam)|"
              r"take over|drive|do it for me|stop (that|it|clicking|driving)|carry on|continue|start (with|when) (windows|my (computer|pc|laptop))|"
              r"(on|at) (startup|start ?up|log ?in))\b")
-    ns["_TOOL_GROUPS"].append((words, ("use_computer", "start_with_computer")))
+    ns["_TOOL_GROUPS"].append((words, ("use_computer", "start_with_computer", "type_text")))
+    ns["_TOOL_GROUPS"].append((r"\b(type|write|press|hit enter)\b", ("type_text", "open_app")))
     bwords = (r"\b(chrome|edge|firefox|brave|opera|safari|browser|new tab|tabs?|google (it|that|for)|search (for|on|up)|on (youtube|amazon|google|jumia|ebay|"
               r"reddit|github|tiktok|wikipedia)|youtube|website|\w+\.(com|org|net|ng|io|co|ai|dev|app|tv))\b")
     ns["_TOOL_GROUPS"].append((bwords, ("browse",)))

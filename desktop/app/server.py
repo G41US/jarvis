@@ -1245,6 +1245,7 @@ def build_system_prompt():
         "Telling Discord or Telegram->announce: write the message in his style, read it to him, send only after he says yes. Going live: ask first.\n"
         "- The browser: 'open a new tab', 'search X in Chrome', 'search X on YouTube / Amazon / Google', 'open some-site.com'->browse "
         "(it opens his browser at the search, instantly). Only use open_app for a browser when he just wants the app open.\n"
+        "- 'open Notepad and type X' / 'type X' / 'press enter'->open_app if needed, then type_text (instant, no screen reading).\n"
         "- Anything on his PC that no other tool does (an app's menus, a form, Settings, a website he's logged into)->use_computer with the task "
         "in plain words; it works in the background and reports back. When it asks before a step that can't be undone and he says yes->use_computer "
         "action continue, confirmed true; 'stop'->use_computer stop. 'start with Windows' / 'don't start when I log in'->start_with_computer.\n"
@@ -2214,7 +2215,7 @@ def _describe_image(data_url, question):
                     if attempt == 1 and re.search(r"rate.?limit|\b429\b", str(e), re.I):                 # per-minute limit: worth waiting out
                         w = re.search(r"try again in (?:(\d+)m)?([\d.]+)(ms|s)", str(e))
                         secs = int(w.group(1) or 0) * 60 + float(w.group(2)) / (1000 if w.group(3) == "ms" else 1) if w else 3
-                        if secs <= 20: time.sleep(max(1.0, secs) + 0.5); continue
+                        if secs <= 45: time.sleep(max(2.0, secs) + 0.5); continue
                     return None      # Groq is there but failed, or the internet is down: a local model would only tie up the PC
     # Ollama only when Groq can't be used at all, and only until it fails once (a model it can't run kept the processor busy for nothing)
     if _groq_usable() or not _OLLAMA_VISION["ok"]: return None

@@ -19,7 +19,7 @@ NEVER = {"do_task", "mission", "forget_all", "stop_being", "try_another_voice", 
 # always offered to the agent, whatever the goal says
 BASE = ("search_web", "wikipedia", "news_headlines", "fetch_page", "use_computer", "browse", "open_app", "read_file", "list_files",
         "search_files", "create_text_file", "take_note", "read_notes", "get_time", "calculate", "set_reminder", "look_at_screen",
-        "remember", "recall", "window_control", "take_screenshot")
+        "remember", "recall", "window_control", "take_screenshot", "type_text")
 YES = re.compile(r"^\s*(yes|yeah|yep|yup|sure|ok(ay)?|go ahead|do it|go for it|approved?|allow( it)?|please do|of course|fine)\b", re.I)
 NO = re.compile(r"^\s*(no|nope|nah|don'?t|do not|stop|cancel|deny|not now|leave it)\b", re.I)
 FAILED = re.compile(r"^(Couldn't execute|Tool \w+ (failed|got bad)|Unknown tool|Nothing could be found)", re.I)
@@ -90,7 +90,7 @@ def install(ns):
         messages = [
             {"role": "system", "content": (
                 "You are Jarvis, working on a task for him on his Windows PC, on your own. Work step by step: call one or two tools, "
-                "read what came back, then decide the next step. Prefer a dedicated tool; use use_computer to work any app or website "
+                "read what came back, then decide the next step. Prefer a dedicated tool (to type into an app: open_app, then type_text); use use_computer to work any app or website "
                 "by sight when nothing else does it, and browse to open things in his browser. Never invent results. When the task is "
                 "done, or truly can't be done, stop calling tools and reply with 2-4 short spoken sentences: what you did and what you "
                 "found, or exactly what stopped you and what he could do. Anything that changes something asks him first automatically; "
@@ -125,7 +125,10 @@ def install(ns):
                         finally: q.on = was
                     step = {"tool": name, "text": describe(name, args), "result": out[:300], "ok": not FAILED.match(out)}
                     task["steps"].append(step); fx("step", task=task["id"], **step)
+                    if name == "use_computer" and out.startswith("On it"):     # it works the screen on its own and says how it went itself
+                        answer, ok = "", True; break
                     messages.append({"role": "tool", "tool_call_id": c.id, "content": out[:6000]})
+                if ok: break
             else:
                 answer = "I ran out of steps before finishing. Here's where I got to: " + "; ".join(s["text"] for s in task["steps"][-3:])
         except Exception as e:
@@ -133,7 +136,7 @@ def install(ns):
             print(f"[AGENT] {goal[:60]}: {type(e).__name__}: {e}")
         task.update(status="done" if ok else "failed", answer=answer, finished=time.time())
         fx("done", task=task["id"], ok=ok, goal=goal, text=answer)
-        say(answer)
+        if answer: say(answer)
         print(f"[AGENT] {'done' if ok else 'failed'}: {goal[:80]} -> {answer[:120]}")
 
     def start(goal):
