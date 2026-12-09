@@ -765,8 +765,34 @@ def _rate_limit_wait(e):
     secs = (int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60 + float(m.group(3) or 0)) if m else 0
     return max(secs, 20 if "per day" in msg.lower() or "(TPD)" in msg or "(RPD)" in msg else 8)
 
+GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
+_GEMINI_REST = {"until": 0.0}
+def _gemini_ok(): return bool(GEMINI_KEY) and time.time() >= _GEMINI_REST["until"]
+
+def _gemini_create(**kw):
+    """Google Gemini through its OpenAI-style API: the stand-in when Groq's free allowance runs out (it allows far more a minute).
+    Answers come back shaped like Groq's, so every caller works unchanged; a streamed request arrives as one chunk."""
+    import requests
+    from types import SimpleNamespace as NS
+    body = {k: kw[k] for k in ("messages", "tools", "tool_choice", "temperature", "max_tokens") if kw.get(k) is not None}
+    body["model"] = GEMINI_MODEL
+    r = requests.post("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", json=body, timeout=90,
+                      headers={"Authorization": f"Bearer {GEMINI_KEY}"})
+    if r.status_code == 429: _GEMINI_REST["until"] = time.time() + 60
+    if r.status_code >= 400: raise RuntimeError(f"Gemini {r.status_code}: {r.text[:200]}")
+    msg = r.json()["choices"][0]["message"]
+    calls = [NS(index=i, id=c.get("id") or f"gemini_{i}", type="function",
+                function=NS(name=c["function"]["name"], arguments=c["function"].get("arguments") or "{}"))
+             for i, c in enumerate(msg.get("tool_calls") or [])]
+    m = NS(role="assistant", content=msg.get("content") or "", tool_calls=calls or None)
+    return iter([NS(choices=[NS(delta=m)])]) if kw.get("stream") else NS(choices=[NS(message=m)])
+
 def _groq_create(**kw):
     model = kw.get("model")
+    if model in _MODEL_NEXT and time.time() < _MODEL_REST.get(model, 0) and _gemini_ok():
+        try: return _gemini_create(**kw)                        # the big model is resting: Gemini rather than a smaller Groq model
+        except Exception as e: print(f"[GEMINI] {str(e)[:160]}")
     while model in _MODEL_NEXT and time.time() < _MODEL_REST.get(model, 0): model = _MODEL_NEXT[model]
     kw["model"] = model
     extra = {}
@@ -786,6 +812,10 @@ def _groq_create(**kw):
         wait = _rate_limit_wait(e)
         if wait is not None and model in _MODEL_NEXT:
             _MODEL_REST[model] = time.time() + wait
+            if _gemini_ok():
+                print(f"[GROQ] {model} is out of free allowance for {int(wait // 60)}m{int(wait % 60)}s; using Gemini meanwhile")
+                try: return _gemini_create(**kw)
+                except Exception as ge: print(f"[GEMINI] {str(ge)[:160]}")
             print(f"[GROQ] {model} is out of free allowance for {int(wait // 60)}m{int(wait % 60)}s; using {_MODEL_NEXT[model]} meanwhile")
             return _groq_create(**{**kw, "model": _MODEL_NEXT[model]})
         raise
@@ -2204,6 +2234,13 @@ GROQ_VISION_MODELS = [m for m in os.environ.get("JARVIS_VISION_MODELS", "qwen/qw
 _OLLAMA_VISION = {"ok": True}
 
 def _describe_image(data_url, question):
+    if _gemini_ok():
+        try:
+            r = _gemini_create(max_tokens=600, temperature=0.2, messages=[{"role": "user", "content": [
+                {"type": "text", "text": question}, {"type": "image_url", "image_url": {"url": data_url}}]}])
+            out = (r.choices[0].message.content or "").strip()
+            if out: return out
+        except Exception as e: print(f"[VISION] gemini: {str(e)[:160]}")
     if _groq_usable():
         for model in list(GROQ_VISION_MODELS):
             for attempt in (1, 2):
