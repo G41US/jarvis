@@ -92,6 +92,11 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(ran, ["use_computer"])
         self.assertFalse(any("I typed it" in m for m in sent))        # the screen run reports for itself
 
+    def test_cancel_stops_every_job(self):
+        ns, sent, ran, reg = make_ns([])
+        self.assertEqual(ns["_CHAT_HOOKS"][0]("Cancel all the running projects."), "Nothing's running right now.")
+        self.assertIsNone(ns["_CHAT_HOOKS"][0]("stop the music"))
+
     def test_hook_ignores_ordinary_chat(self):
         ns, *_ = make_ns([])
         self.assertIsNone(ns["_CHAT_HOOKS"][0]("yes, what's the weather"))   # nothing waiting: chat as normal

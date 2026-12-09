@@ -4176,14 +4176,18 @@ _Q_LEAD = re.compile(r"^(?:(?:(?:hey |ok(?:ay)? )?jarvis|okay|ok|alright|all rig
 _Q_TIME = re.compile(r"^(?:what(?:'s| is) the time|what time is it|(?:tell me )?the time|time)(?: now| right now)?$", re.I)
 _Q_DATE = re.compile(r"^(?:what(?:'s| is) (?:the date|today(?:'s date)?)|what day is (?:it|today)|(?:today's )?date)(?: today)?$", re.I)
 _Q_OPEN = re.compile(r"^(?:open|launch)(?: up)?(?: the| my)? (.+?)(?: app)?$", re.I)
-_Q_OPEN_TYPE = re.compile(r"^(?:open|launch)(?: up)?(?: the| my)? (.+?)(?: app)?,?(?: and)?(?: then)? (?:type|write)(?: in| out)? (.+)$", re.I)
-_Q_TYPE_IN = re.compile(r"^(?:type|write)(?: in| out)? (.+?) (?:in|into|on) (?:the |my |a )?(?:new )?(.+?)(?: app)?$", re.I)
+_Q_OPEN_TYPE = re.compile(r"^(?:open|launch)(?: up)?(?: the| my)? (.+?)(?: app)?,?(?: and)?(?: then)? type(?: in| out)? (.+)$", re.I)
+_Q_TYPE_IN = re.compile(r"^type(?: in| out)? (.+?) (?:in|into|on) (?:the |my |a )?(?:new )?(.+?)(?: app)?$", re.I)
+_Q_WRITE = re.compile(r"\b(?:write|create|make|code|build|draft|generate|give me)\b", re.I)
+_Q_WRITE_APP = re.compile(r"\b(?:in|into|on|inside|open|launch)(?: up)? (?:the |my |a )?(?:new )?([a-z+]+(?: [a-z+]+)?)", re.I)
+_WRITING_APPS = {"notepad", "vscode", "vs code"}      # apps you write into; "make it louder on Spotify" is not a writing job
+_Q_CONTENT = re.compile(r"\b(code|website|web ?page|letter|essay|story|poem|email|program|script|list|about|concerning|for a|for an|article|report)\b", re.I)
 _Q_TYPE = re.compile(r"^type(?! of\b)(?: in| out)? (.+)$", re.I)
 _APP_TITLES = {"notepad": "Notepad", "calc": "Calculator", "chrome": "Chrome", "msedge": "Edge", "firefox": "Firefox", "explorer": "File Explorer",
                "code": "Visual Studio Code", "mspaint": "Paint", "spotify": "Spotify", "discord": "Discord", "cmd": "Command Prompt",
                "powershell": "PowerShell", "taskmgr": "Task Manager", "steam": "Steam"}     # what each app's window title contains
 def _app_title(name): return _APP_TITLES.get(_APP_ALIASES.get(name, name), name.title())
-_Q_APP_SOUNDS = {"notes pattern": "notepad", "note spot": "notepad", "nootspad": "notepad", "notes pad": "notepad", "notes part": "notepad", "notes pod": "notepad", "note pad": "notepad", "notepad++": "notepad",
+_Q_APP_SOUNDS = {"notes": "notepad", "notes pattern": "notepad", "note spot": "notepad", "nootspad": "notepad", "notes pad": "notepad", "notes part": "notepad", "notes pod": "notepad", "note pad": "notepad", "notepad++": "notepad",
                  "new spot": "notepad", "next part": "notepad", "calculator app": "calculator"}
 
 def _app_named(said):
@@ -4205,23 +4209,30 @@ def _quick_reply(text):
     t = re.sub(r"[\s.!?,]+$", "", _Q_LEAD.sub("", (text or "").strip())).strip()
     t = re.sub(r"[,\s]+(?:please|jarvis|thanks)$", "", t, flags=re.I)
     t = re.sub(r"\s+for me$", "", t, flags=re.I)
+    run = lambda tool, **a: str(_exec_tool(tool, json.dumps(a)))
+    if _Q_WRITE.search(t) and len(t) < 400:            # "open VS Code and write the code for a 3D website": write it, open the app, paste it
+        for cand in _Q_WRITE_APP.findall(t):
+            app = _app_named(cand) or _app_named(cand.split()[0])
+            if app in _WRITING_APPS:                   # writing takes a while: say so now, report when it's in
+                threading.Thread(target=lambda: _broadcast_ws("proactive:" + run("write_into_app", app=app, request=text.strip())), daemon=True).start()
+                return f"On it. I'll write that and put it in {_app_title(app)}."
     if len(t) > 90: return None
     if _Q_TIME.match(t): return time.strftime("It's %I:%M %p.").replace(" 0", " ").replace("It's 0", "It's ")
     if _Q_DATE.match(t): return time.strftime("It's %A, %B ") + str(int(time.strftime("%d"))) + "."
-    run = lambda tool, **a: str(_exec_tool(tool, json.dumps(a)))
     m = _Q_OPEN_TYPE.match(t)                          # "open Notepad and type philosophy": both, in order, no screen reading
+    if m and _Q_CONTENT.search(m.group(2)): m = None    # "type a letter about..." is something to write, not words to type
     if m and _app_named(m.group(1)):
         opened = run("open_app", name=_app_named(m.group(1)))
         if not opened.lower().startswith("opened"): return opened
         typed = run("type_text", text=m.group(2).strip(" \"'"), window=_app_title(_app_named(m.group(1))))
         return f"{opened.rstrip('.')} and typed it." if typed.startswith("Done") else f"{opened} {typed}"
     m = _Q_TYPE_IN.match(t)                            # "type HTML into Notepad"
-    if m and _app_named(m.group(2)):
+    if m and _app_named(m.group(2)) and not _Q_CONTENT.search(m.group(1)):
         opened = run("open_app", name=_app_named(m.group(2)))
         typed = run("type_text", text=m.group(1).strip(" \"'"), window=_app_title(_app_named(m.group(2))))
         return "Typed it." if typed.startswith("Done") else typed
     m = _Q_TYPE.match(t)                               # "type hello": into whatever is in front
-    if m: return "Typed it." if run("type_text", text=m.group(1).strip(" \"'")).startswith("Done") else None
+    if m and not _Q_CONTENT.search(m.group(1)): return "Typed it." if run("type_text", text=m.group(1).strip(" \"'")).startswith("Done") else None
     m = _Q_OPEN.match(t)
     if m and _app_named(m.group(1)): return run("open_app", name=_app_named(m.group(1)))
     m = _Q_VOL.match(t)

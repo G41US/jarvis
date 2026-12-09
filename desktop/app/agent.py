@@ -20,6 +20,7 @@ BASE = ("search_web", "wikipedia", "news_headlines", "fetch_page", "use_computer
         "remember", "recall", "window_control", "take_screenshot", "type_text", "cyber_asset_inventory")
 YES = re.compile(r"^\s*(yes|yeah|yep|yup|sure|ok(ay)?|go ahead|do it|go for it|approved?|allow( it)?|please do|of course|fine)\b", re.I)
 NO = re.compile(r"^\s*(no|nope|nah|don'?t|do not|stop|cancel|deny|not now|leave it)\b", re.I)
+CANCEL = re.compile(r"^\W*(?:please |hey jarvis,? |jarvis,? )?(?:cancel|stop|kill|end|abort|consider)\b.*\b(?:jobs?|tasks?|projects?|everything|all of (?:it|them)|what you'?re doing)\b", re.I)
 FAILED = re.compile(r"^(Couldn't execute|Tool \w+ (failed|got bad)|Unknown tool|Nothing could be found)", re.I)
 
 
@@ -162,6 +163,12 @@ def install(ns):
 
     # "yes" / "no" to a pending step, said out loud, never reaches the chat model
     def chat_hook(text):
+        if CANCEL.match(text):                  # "cancel all the running projects": every job, and any screen work, stops now
+            busy = [t for t in tasks.values() if t["status"] in ("working", "waiting")]
+            for t in busy: t["cancel"] = True; resolve(False, (t.get("pending") or {}).get("id"))
+            try: screen = str(ns["_exec_tool"]("use_computer", json.dumps({"action": "stop"})))
+            except Exception: screen = ""
+            return "Stopped everything I was working on." if busy or screen.startswith("Stopping") else "Nothing's running right now."
         if not any(t.get("pending") for t in tasks.values()): return None
         if YES.match(text) and resolve(True): return "Going ahead."
         if NO.match(text) and resolve(False): return "Understood. I won't."

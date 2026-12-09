@@ -34,7 +34,19 @@ class QuickTests(unittest.TestCase):
         self.assertEqual(q("Open Notes Pad for me."), "Opened Notepad.")
         self.assertEqual(ran[:2], [("open_app", {"name": "notepad"}), ("type_text", {"text": "philosophy", "window": "Notepad"})])
         self.assertIsNone(q("type of music do you like"))
+        self.assertIsNone(q("make it louder on spotify"))
         self.assertEqual(q("Please open notes pattern type philosophy."), "Opened Notepad and typed it.")   # "pad and" heard as "pattern"
+
+    def test_writing_into_an_app_is_written_not_typed_word_for_word(self):
+        import threading
+        ran = []
+        ns = {"re": re, "time": time, "json": json, "threading": threading, "_broadcast_ws": lambda m: None,
+              "_exec_tool": lambda n, a: ran.append((n, json.loads(a))) or "Written."}
+        exec(ALIASES, ns); exec(BLOCK, ns); q = ns["_quick_reply"]
+        said = "I want you to open VS code and write a code there for a 3D website about education."
+        self.assertEqual(q(said), "On it. I'll write that and put it in Visual Studio Code.")
+        time.sleep(0.2)
+        self.assertEqual(ran, [("write_into_app", {"app": "vs code", "request": said})])
 
     def test_time_and_date_need_no_tool(self):
         q, ran = load()

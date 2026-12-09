@@ -131,8 +131,10 @@ def _do(step, elements, scale):
     el = step.get("element")
     if isinstance(el, int) and 1 <= el <= len(elements):
         l, t, r, b = elements[el - 1]["box"]; x, y = (l + r) // 2, (t + b) // 2
-    elif step.get("x") is not None and step.get("y") is not None:
-        x, y = int(step["x"] / scale), int(step["y"] / scale)
+    elif step.get("x") is not None:
+        px, py = (step["x"][:2] if isinstance(step["x"], (list, tuple)) else (step["x"], step.get("y")))     # some models send x: [x, y]
+        try: x, y = int(float(px) / scale), int(float(py) / scale)
+        except (TypeError, ValueError): x = y = None
     if a in ("click", "double_click", "right_click"):
         if x is None: return "no target"
         {"click": pyautogui.click, "double_click": pyautogui.doubleClick, "right_click": pyautogui.rightClick}[a](x, y)
@@ -140,7 +142,7 @@ def _do(step, elements, scale):
     if a == "type":
         txt = str(step.get("text") or "")
         if x is not None: pyautogui.click(x, y)
-        if txt.isascii(): pyautogui.write(txt, interval=0.01)
+        if txt.isascii() and len(txt) <= 40 and "\n" not in txt: pyautogui.write(txt, interval=0.01)
         else:                                            # accents, emoji, other scripts: through the clipboard
             import pyperclip; pyperclip.copy(txt); pyautogui.hotkey("command" if sys.platform == "darwin" else "ctrl", "v")
         return f"typed {txt[:40]!r}"
@@ -320,6 +322,28 @@ def install(ns):
             return ("Done: " + ", then ".join(done) + ".") if done else "Nothing to type."
         except Exception as e: return f"Couldn't type there: {type(e).__name__}."
 
+    @tool("write_into_app",
+          "Write something and put it straight into an app: 'open VS Code and write the code for a 3D website', 'write a letter in Notepad', "
+          "'put a shopping list in Word'. It writes the content itself (code, letter, list...), opens the app, starts a new file and pastes it.",
+          {"app": {"type": "string", "description": "notepad, vs code, word..."}, "request": {"type": "string", "description": "what to write, in his words"}},
+          ["app", "request"])
+    def write_into_app(app="", request=""):
+        if RUN["busy"]: return "I'm working the screen right now. Say stop first."
+        try:
+            r = ns["_groq_create"](model=ns["GROQ_MODEL"], max_tokens=4000, temperature=0.3, messages=[
+                {"role": "system", "content": "Write exactly what is asked, complete and ready to use. Output only the content itself: "
+                 "no explanation, no markdown fences. Code must be complete and runnable (a web page: one self-contained HTML file)."},
+                {"role": "user", "content": request}])
+            body = re.sub(r"^```[\w-]*\n|\n?```\s*$", "", (r.choices[0].message.content or "").strip())
+        except Exception as e: return f"I couldn't write that just now ({type(e).__name__})."
+        if not body: return "I couldn't write that just now."
+        opened = str(ns["_exec_tool"]("open_app", json.dumps({"name": app})))
+        title = ns["_app_title"](ns["_app_named"](app) or app.lower())
+        if not _focus(title, wait=12): return f"{opened} But I couldn't bring it to the front to write in it."
+        _do({"action": "key", "keys": "ctrl+n"}, [], 1); time.sleep(1.0)          # a fresh file or tab, so nothing he had is overwritten
+        _do({"action": "type", "text": body}, [], 1)
+        return f"Written into {title}: {len(body.splitlines())} lines."
+
     @tool("browse",
           "Open a new browser tab and go somewhere or search: 'open a new tab in Chrome and search X', 'search X on YouTube / Amazon / "
           "Google', 'open youtube.com', 'open a new tab'. Use this (not open_app or search_web) whenever he wants it in the browser. "
@@ -348,7 +372,7 @@ def install(ns):
              r"take over|drive|do it for me|stop (that|it|clicking|driving)|carry on|continue|start (with|when) (windows|my (computer|pc|laptop))|"
              r"(on|at) (startup|start ?up|log ?in))\b")
     ns["_TOOL_GROUPS"].append((words, ("use_computer", "start_with_computer", "type_text")))
-    ns["_TOOL_GROUPS"].append((r"\b(type|write|press|hit enter)\b", ("type_text", "open_app")))
+    ns["_TOOL_GROUPS"].append((r"\b(type|write|press|hit enter|code|put it)\b", ("type_text", "open_app", "write_into_app")))
     bwords = (r"\b(chrome|edge|firefox|brave|opera|safari|browser|new tab|tabs?|google (it|that|for)|search (for|on|up)|on (youtube|amazon|google|jumia|ebay|"
               r"reddit|github|tiktok|wikipedia)|youtube|website|\w+\.(com|org|net|ng|io|co|ai|dev|app|tv))\b")
     ns["_TOOL_GROUPS"].append((bwords, ("browse",)))
