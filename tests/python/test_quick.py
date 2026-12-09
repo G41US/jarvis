@@ -34,6 +34,7 @@ class QuickTests(unittest.TestCase):
         self.assertEqual(q("Open Notes Pad for me."), "Opened Notepad.")
         self.assertEqual(ran[:2], [("open_app", {"name": "notepad"}), ("type_text", {"text": "philosophy", "window": "Notepad"})])
         self.assertIsNone(q("type of music do you like"))
+        self.assertEqual(q("Please open notes pattern type philosophy."), "Opened Notepad and typed it.")   # "pad and" heard as "pattern"
 
     def test_time_and_date_need_no_tool(self):
         q, ran = load()

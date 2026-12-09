@@ -9,7 +9,7 @@ globalThis.fetch = async (url, init) => {
   return new Response('{"data":[]}', { status: 200, headers: { 'content-type': 'application/json' } });
 };
 const env = { GROQ_API_KEY: 'gsk_secret', APP_TOKEN: 'tok' };
-const H = { 'x-jarvis-token': 'tok', 'x-jarvis-device': 'phone1' };
+const H = { 'x-jarvis-token': 'tok', 'x-jarvis-device': 'phone1', 'cf-connecting-ip': '203.0.113.4' };
 const call = (path, init = {}, e = env) => worker.fetch(new Request('https://jarvis.example.workers.dev' + path, init), e);
 
 let r = await call('/v1/models', { headers: H });
@@ -32,9 +32,10 @@ r = await call('/v1/audio/speech', { method: 'POST', headers: H, body: JSON.stri
 check('other speech models refused', r.status === 400);
 r = await call('/v1/files', { headers: H });
 check('other Groq endpoints blocked', r.status === 404);
-let hits = 0; const limited = { ...env, LIMITER: { limit: async ({ key }) => ({ success: ++hits <= 2 && key === 'phone1' }) } };
-await call('/v1/models', { headers: H }, limited); await call('/v1/models', { headers: H }, limited); r = await call('/v1/models', { headers: H }, limited);
-check('per-phone rate limit', r.status === 429);
+let hits = 0; const limited = { ...env, LIMITER: { limit: async ({ key }) => ({ success: ++hits <= 2 && key === 'ip:203.0.113.4' }) } };
+const rotatedDevice = { ...H, 'x-jarvis-device': 'attacker-rotates-this' };
+await call('/v1/models', { headers: H }, limited); await call('/v1/models', { headers: rotatedDevice }, limited); r = await call('/v1/models', { headers: H }, limited);
+check('IP rate limit survives device ID rotation', r.status === 429 && hits === 3);
 r = await call('/v1/models', { headers: H }, { APP_TOKEN: 'tok' });
 check('missing key reported', r.status === 500);
 let groqHits = 0; const realFetch = globalThis.fetch; globalThis.fetch = async (...x) => { groqHits++; return realFetch(...x); };

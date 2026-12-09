@@ -6,6 +6,8 @@ AutonomyGovernor remains the independent permission boundary.
 from __future__ import annotations
 
 import os
+import threading
+import time
 from typing import Any
 
 
@@ -25,6 +27,24 @@ class AutonomyModelRouter:
         self.api_key = self.env.get("JARVIS_AUTONOMY_API_KEY", "").strip()
         self.default_model = self.env.get("JARVIS_AUTONOMY_MODEL", "").strip()
         self.fallback = self.env.get("JARVIS_AUTONOMY_FALLBACK", "local").strip().lower() != "none"
+        self._health_lock = threading.Lock()
+        self._health = {
+            name: {"calls": 0, "failures": 0, "last_latency_ms": None,
+                   "last_success_at": None, "last_error": None}
+            for name in ("groq", "ollama", "openai-compatible")
+        }
+
+    def _record_health(self, provider: str, elapsed: float, error: Exception | None = None) -> None:
+        with self._health_lock:
+            item = self._health[provider]
+            item["calls"] += 1
+            item["last_latency_ms"] = round(elapsed * 1000, 1)
+            if error is None:
+                item["last_success_at"] = time.time()
+                item["last_error"] = None
+            else:
+                item["failures"] += 1
+                item["last_error"] = f"{type(error).__name__}: {str(error)[:180]}"
 
     def _model(self, task: str, provider: str) -> str:
         task_key = "JARVIS_AUTONOMY_MODEL_" + str(task).upper().replace("-", "_")
@@ -48,7 +68,13 @@ class AutonomyModelRouter:
             "local_available": ollama_ready,
             "fallback_enabled": self.fallback,
             "secrets_configured": bool(self.api_key),
+            "provider_health": self.health(),
         }
+
+    def health(self) -> dict:
+        # Never expose API keys, endpoint credentials, prompts or response text.
+        with self._health_lock:
+            return {name: dict(values) for name, values in self._health.items()}
 
     def _groq(self, messages: list, task: str, temperature: float, max_tokens: int) -> str:
         create = self.ns.get("_groq_create")
@@ -120,13 +146,19 @@ class AutonomyModelRouter:
                 order += [p for p in ("groq", "openai-compatible", "ollama") if p != preferred]
         errors = []
         for provider in order:
+            started = time.monotonic()
             try:
                 if provider == "groq":
-                    return self._groq(messages, task, temperature, max_tokens)
-                if provider == "ollama":
-                    return self._ollama(messages, task, temperature, max_tokens)
-                if provider == "openai-compatible":
-                    return self._openai_compatible(messages, task, temperature, max_tokens)
+                    result = self._groq(messages, task, temperature, max_tokens)
+                elif provider == "ollama":
+                    result = self._ollama(messages, task, temperature, max_tokens)
+                elif provider == "openai-compatible":
+                    result = self._openai_compatible(messages, task, temperature, max_tokens)
+                else:
+                    continue
+                self._record_health(provider, time.monotonic() - started)
+                return result
             except Exception as exc:
+                self._record_health(provider, time.monotonic() - started, exc)
                 errors.append(f"{provider}: {type(exc).__name__}: {str(exc)[:240]}")
         raise ModelRouteError("No autonomy model provider succeeded. " + " | ".join(errors))

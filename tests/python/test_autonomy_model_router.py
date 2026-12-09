@@ -29,6 +29,10 @@ class ModelRouterTests(unittest.TestCase):
         self.assertEqual(router.complete([{"role": "user", "content": "hello"}]), "cloud answer")
         self.assertEqual(groq_create.call_args.kwargs["model"], "fast-model")
         self.assertEqual(local.calls, [])
+        health = router.health()
+        self.assertEqual(health["groq"]["calls"], 1)
+        self.assertIsNotNone(health["groq"]["last_latency_ms"])
+        self.assertNotIn("test-secret", str(router.status()))
 
     def test_auto_falls_back_to_local_when_groq_fails(self):
         def fail(**kwargs):

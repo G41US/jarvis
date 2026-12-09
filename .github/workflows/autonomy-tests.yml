@@ -5,13 +5,27 @@ on:
     branches: [main]
     paths:
       - "desktop/app/autonomy_*.py"
+      - "desktop/app/cyber_intel.py"
       - "desktop/app/server.py"
+      - "desktop/app/agent.py"
+      - "desktop/app/index.html"
+      - "tools/make_www.py"
+      - "pc_source/**"
+      - "server/worker.js"
+      - "server/worker.test.mjs"
       - "tests/python/**"
       - ".github/workflows/autonomy-tests.yml"
   push:
-    branches: ["feature/hybrid-autonomy-architecture"]
+    branches: ["feature/hybrid-autonomy-architecture", "feature/ultron-hybrid-intelligence-cyber"]
     paths:
       - "desktop/app/autonomy_*.py"
+      - "desktop/app/cyber_intel.py"
+      - "desktop/app/agent.py"
+      - "desktop/app/index.html"
+      - "tools/make_www.py"
+      - "pc_source/**"
+      - "server/worker.js"
+      - "server/worker.test.mjs"
       - "tests/python/**"
       - ".github/workflows/autonomy-tests.yml"
 
@@ -35,4 +49,24 @@ jobs:
           PYTHONPATH: desktop/app
         run: python -m unittest discover -s tests/python -v
       - name: Compile autonomy modules
-        run: python -m py_compile desktop/app/autonomy_models.py desktop/app/autonomy_governor.py desktop/app/autonomy_store.py desktop/app/autonomy_runtime.py desktop/app/autonomy_model_router.py desktop/app/autonomy_web_safety.py desktop/app/autonomy_safe_fetch.py desktop/app/autonomy_workspace.py desktop/app/autonomy_pc_adapter.py desktop/app/autonomy_runtime.py desktop/app/autonomy_store.py desktop/app/autonomy_governor.py desktop/app/pc_control.py desktop/app/server.py
+        run: python -m py_compile desktop/app/autonomy_models.py desktop/app/autonomy_governor.py desktop/app/autonomy_store.py desktop/app/autonomy_runtime.py desktop/app/autonomy_model_router.py desktop/app/autonomy_web_safety.py desktop/app/autonomy_safe_fetch.py desktop/app/autonomy_workspace.py desktop/app/autonomy_pc_adapter.py desktop/app/cyber_intel.py desktop/app/autonomy_agents.py desktop/app/autonomy_runtime.py desktop/app/autonomy_store.py desktop/app/autonomy_governor.py desktop/app/pc_control.py desktop/app/agent.py desktop/app/server.py
+
+  cloud-proxy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Test Cloudflare proxy policy and endpoints
+        run: node server/worker.test.mjs
+
+  phone-page-generator:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Generate the Android phone page from the desktop source
+        run: python tools/make_www.py

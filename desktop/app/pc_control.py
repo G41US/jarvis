@@ -267,7 +267,7 @@ def install(ns):
                 el = step.get("element")
                 if isinstance(el, int) and 1 <= el <= len(els): target = els[el - 1]["name"]
                 risky = bool(step.get("risky")) or bool(RISKY.search(f"{target} {step.get('keys') or ''}" if a in ("click", "double_click", "key") else ""))
-                if risky and not RUN["ok_risky"]:
+                if risky and not RUN["ok_risky"] and (ns.get("CONFIG") or {}).get("agent_ask_first", True) is not False:
                     RUN["pending"] = step
                     say(f"Before I {a.replace('_', ' ')} {target or step.get('keys') or 'that'}: it can't be undone. Shall I go ahead?")
                     return

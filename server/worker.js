@@ -55,10 +55,13 @@ export default {
     const route = new URL(req.url).pathname.replace(/^\/v1(?=\/)/, '');
     if (route === '/update' || route === '/update/apk') return update(route, new URL(req.url), env, ctx);
     if (route === '/ping') return new Response(null, { status: 204, headers: CORS });   // the app warms its connection on "Hey Jarvis"
-    const device = (req.headers.get('x-jarvis-device') || 'anonymous').slice(0, 64);
+    // Device IDs are client-controlled and can be rotated. Rate-limit by the
+    // edge-provided client IP instead; never trust x-forwarded-for supplied by
+    // the caller. Cloudflare sets CF-Connecting-IP at its edge.
+    const clientIp = req.headers.get('cf-connecting-ip') || 'unknown-client';
     if (env.LIMITER) {
-      const { success } = await env.LIMITER.limit({ key: device });
-      if (!success) return fail(429, 'Too many requests from this phone. Try again in a minute.');
+      const { success } = await env.LIMITER.limit({ key: 'ip:' + clientIp.slice(0, 64) });
+      if (!success) return fail(429, 'Too many requests from this network. Try again in a minute.');
     }
 
     const path = new URL(req.url).pathname.replace(/^\/v1(?=\/)/, '');

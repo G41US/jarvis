@@ -65,7 +65,7 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(ran, [("open_app", {"app": "Notepad"})])
 
     def test_no_means_no_and_never_tools_never_run(self):
-        ns, sent, ran, reg = make_ns([[("open_app", {"app": "Paint"})], [("forget_all", {})], "Couldn't do it."])
+        ns, sent, ran, reg = make_ns([[("open_app", {"app": "Paint"})], [("do_task", {"goal": "x"})], "Couldn't do it."])
         reg["do_task"](goal="open paint")
         t = next(iter(ns["_AGENT"]["tasks"].values()))
         self.assertTrue(wait_for(lambda: t.get("pending")))

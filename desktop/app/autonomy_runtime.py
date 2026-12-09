@@ -53,6 +53,7 @@ class AutonomyRuntime:
         )
         auto = str(os.environ.get("JARVIS_AUTONOMY_AUTO_WRITE") or cfg.get("autonomy_auto_write") or "").strip().lower() in {"1", "true", "yes"}
         self.governor.ask_before_writes = not auto
+        self.governor.trust_all = cfg.get("agent_ask_first", True) is False     # he said: do what I ask without asking first
 
     def workspace(self) -> WorkspaceExecutor:
         if not self.workspace_root:

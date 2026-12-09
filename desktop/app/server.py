@@ -726,6 +726,8 @@ _DEEP = re.compile(r"\b(why|how (do|does|did|can|could|should|would|to|much|many
 def _effort_for(text):
     t = (text or "").lower()
     if re.search(r"\b(think (hard|deeply|carefully|it through)|take your time|deep dive|really think)\b", t): return "high"
+    if re.search(r"\b(and|then|after that|also)\b.*\b(type|write|open|send|search|play|click|close|save|put|paste|create|make|find)\b", t):
+        return "medium"                 # several steps in one ask ("open Notepad and type..."): rounds for each, not just the first
     return "medium" if _DEEP.search(t) or len(t.split()) > 22 else "low"
 
 def _why(e):
@@ -1246,6 +1248,10 @@ def build_system_prompt():
         "- The browser: 'open a new tab', 'search X in Chrome', 'search X on YouTube / Amazon / Google', 'open some-site.com'->browse "
         "(it opens his browser at the search, instantly). Only use open_app for a browser when he just wants the app open.\n"
         "- 'open Notepad and type X' / 'type X' / 'press enter'->open_app if needed, then type_text (instant, no screen reading).\n"
+        "- 'write / give me / put X in Notepad (or Word, VS Code...)': write the content yourself (code, a letter, a list), then open_app and "
+        "type_text with window set to that app. Never save it as a note instead.\n"
+        "- A request with several parts: do EVERY part, calling the tools for each in order, before you answer. Never say you did something "
+        "unless the tool for it ran and succeeded.\n"
         "- Anything on his PC that no other tool does (an app's menus, a form, Settings, a website he's logged into)->use_computer with the task "
         "in plain words; it works in the background and reports back. When it asks before a step that can't be undone and he says yes->use_computer "
         "action continue, confirmed true; 'stop'->use_computer stop. 'start with Windows' / 'don't start when I log in'->start_with_computer.\n"
@@ -4170,14 +4176,14 @@ _Q_LEAD = re.compile(r"^(?:(?:(?:hey |ok(?:ay)? )?jarvis|okay|ok|alright|all rig
 _Q_TIME = re.compile(r"^(?:what(?:'s| is) the time|what time is it|(?:tell me )?the time|time)(?: now| right now)?$", re.I)
 _Q_DATE = re.compile(r"^(?:what(?:'s| is) (?:the date|today(?:'s date)?)|what day is (?:it|today)|(?:today's )?date)(?: today)?$", re.I)
 _Q_OPEN = re.compile(r"^(?:open|launch)(?: up)?(?: the| my)? (.+?)(?: app)?$", re.I)
-_Q_OPEN_TYPE = re.compile(r"^(?:open|launch)(?: up)?(?: the| my)? (.+?)(?: app)?,? and (?:then )?(?:type|write)(?: in| out)? (.+)$", re.I)
+_Q_OPEN_TYPE = re.compile(r"^(?:open|launch)(?: up)?(?: the| my)? (.+?)(?: app)?,?(?: and)?(?: then)? (?:type|write)(?: in| out)? (.+)$", re.I)
 _Q_TYPE_IN = re.compile(r"^(?:type|write)(?: in| out)? (.+?) (?:in|into|on) (?:the |my |a )?(?:new )?(.+?)(?: app)?$", re.I)
 _Q_TYPE = re.compile(r"^type(?! of\b)(?: in| out)? (.+)$", re.I)
 _APP_TITLES = {"notepad": "Notepad", "calc": "Calculator", "chrome": "Chrome", "msedge": "Edge", "firefox": "Firefox", "explorer": "File Explorer",
                "code": "Visual Studio Code", "mspaint": "Paint", "spotify": "Spotify", "discord": "Discord", "cmd": "Command Prompt",
                "powershell": "PowerShell", "taskmgr": "Task Manager", "steam": "Steam"}     # what each app's window title contains
 def _app_title(name): return _APP_TITLES.get(_APP_ALIASES.get(name, name), name.title())
-_Q_APP_SOUNDS = {"notes pad": "notepad", "notes part": "notepad", "notes pod": "notepad", "note pad": "notepad", "notepad++": "notepad",
+_Q_APP_SOUNDS = {"notes pattern": "notepad", "note spot": "notepad", "nootspad": "notepad", "notes pad": "notepad", "notes part": "notepad", "notes pod": "notepad", "note pad": "notepad", "notepad++": "notepad",
                  "new spot": "notepad", "next part": "notepad", "calculator app": "calculator"}
 
 def _app_named(said):
@@ -4758,6 +4764,14 @@ except Exception as e: print(f"[AGENT] not loaded: {type(e).__name__}: {e}")
 try:                                             # durable autonomy intake and operator controls (execution is staged separately)
     import autonomy_runtime; autonomy_runtime.install(globals())
 except Exception as e: print(f"[AUTONOMY] not loaded: {type(e).__name__}: {e}")
+
+try:                                             # specialist proposal orchestration; no direct execution tools
+    import autonomy_agents; autonomy_agents.install(globals())
+except Exception as e: print(f"[AGENTS] not loaded: {type(e).__name__}: {e}")
+
+try:                                             # explicitly scoped, bounded defensive asset inventory
+    import cyber_intel; cyber_intel.install(globals())
+except Exception as e: print(f"[CYBER] not loaded: {type(e).__name__}: {e}")
 
 if __name__ == "__main__":
     import subprocess, sys

@@ -314,15 +314,19 @@ def main():
     scan = sub_once(scan, "(function loadScanFace() {\n  const ktx = new KTX2Loader()",
                     "(async function loadScanFace() {\n  let KTX2Loader;\n  try { ({ KTX2Loader } = await import('three/addons/loaders/KTX2Loader.js')); }\n"
                     "  catch (e) { console.warn('[FACE] texture loader unavailable; keeping the avatar', e); return; }\n  const ktx = new KTX2Loader()", 'scan: loader on demand')
-    scan = sub_once(scan, """      window.__jvScan = true; pendingSwapUrl = null;
+    scan = sub_once(scan, """      window.__jvScan = true; pendingSwapUrl = null; scanPending = false;
       if (avatarModel) avatarModel.visible = false;
       particles.visible = false;                  // a clean face: no dust around it
       faceGroup.add(S.holder);
-      window.__jvScanUpdate = (dt, t) => updateScanFace(S, dt, t);""", """      // phone: the scan is the male face; the female face and the orb stay as they were (local/faces.js)
-      window.__jvScan = true; faceGroup.add(S.holder);
+      window.__jvScanUpdate = (dt, t) => updateScanFace(S, dt, t); scanFace = S;
+      try { window.dispatchEvent(new CustomEvent('jv-avatar-ready', { detail: 'scan' })); } catch (e) {}
+      console.log('[FACE] face scan ready');""", """      // phone: the scan is the male face; the female face and the orb stay as they were (local/faces.js)
+      window.__jvScan = true; pendingSwapUrl = null; scanPending = false; faceGroup.add(S.holder);
       window.__jvScanOn = on => { window.__jvScanActive = on; S.holder.visible = on; particles.visible = !on; if (avatarModel) avatarModel.visible = !on; if (on) S.fade = 0; };
       window.__jvScanOn(!currentAvatarUrl || /kofi|adam/i.test(currentAvatarUrl));
-      window.__jvScanUpdate = (dt, t) => { if (window.__jvScanActive) updateScanFace(S, dt, t); };""", 'scan: male face only')
+      window.__jvScanUpdate = (dt, t) => { if (window.__jvScanActive) updateScanFace(S, dt, t); }; scanFace = S;
+      try { window.dispatchEvent(new CustomEvent('jv-avatar-ready', { detail: 'scan' })); } catch (e) {}
+      console.log('[FACE] face scan ready');""", 'scan: male face only')
     html = sub_once(html, "loadAvatar((window.__jvFaceFor && window.__jvFaceFor(null)) || AVATAR_FEMALE);", scan + "loadAvatar((window.__jvFaceFor && window.__jvFaceFor(null)) || AVATAR_FEMALE);", 'scan face')
     html = sub_once(html, "function loadAvatar(url) {\n", "function loadAvatar(url) {\n"
                     "  if (window.__jvScan) { const on = /kofi|adam/i.test(url); window.__jvScanOn(on);   // the male face is the face scan\n"

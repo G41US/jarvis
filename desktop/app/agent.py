@@ -13,13 +13,11 @@ SAFE = {"search_web", "wikipedia", "news_headlines", "fetch_page", "get_time", "
         "list_files", "search_files", "query_documents", "list_documents", "system_info", "where_am_i", "look_at_screen",
         "get_calendar", "spotify_now_playing", "navigation_status", "list_voices", "list_preferences", "list_delivery_orders",
         "delivery_earnings", "flip_coin", "roll_dice"}
-# never from a background task: they wipe memory, change who he is, or hand the phone or calls to something else
-NEVER = {"do_task", "mission", "forget_all", "stop_being", "try_another_voice", "unlink_phone", "link_phone", "take_calls",
-         "google_account", "delete_document", "lessons", "inner_voice"}
+NEVER = {"do_task", "mission"}     # only what would start a job inside a job; everything else he asks for, a job may do
 # always offered to the agent, whatever the goal says
 BASE = ("search_web", "wikipedia", "news_headlines", "fetch_page", "use_computer", "browse", "open_app", "read_file", "list_files",
         "search_files", "create_text_file", "take_note", "read_notes", "get_time", "calculate", "set_reminder", "look_at_screen",
-        "remember", "recall", "window_control", "take_screenshot", "type_text")
+        "remember", "recall", "window_control", "take_screenshot", "type_text", "cyber_asset_inventory")
 YES = re.compile(r"^\s*(yes|yeah|yep|yup|sure|ok(ay)?|go ahead|do it|go for it|approved?|allow( it)?|please do|of course|fine)\b", re.I)
 NO = re.compile(r"^\s*(no|nope|nah|don'?t|do not|stop|cancel|deny|not now|leave it)\b", re.I)
 FAILED = re.compile(r"^(Couldn't execute|Tool \w+ (failed|got bad)|Unknown tool|Nothing could be found)", re.I)
