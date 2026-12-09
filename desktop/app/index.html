@@ -420,7 +420,7 @@ const gidMat = new THREE.ShaderMaterial({ uniforms: { ...sharedUniforms, uTex: {
   vertexShader: GID_VERT, fragmentShader: GID_FRAG, transparent: true,
   blending: THREE.NormalBlending, depthWrite: false, side: THREE.DoubleSide });
 const gidPlane = new THREE.Mesh(new THREE.PlaneGeometry(7, 7), gidMat);
-gidPlane.position.y = -0.3; faceGroup.add(gidPlane);
+gidPlane.position.y = -0.3; gidPlane.visible = false; faceGroup.add(gidPlane);   // the old picture face: only if no 3D face loads at all
 new THREE.TextureLoader().load('models/gideon.png', (t) => {
   t.colorSpace = THREE.SRGBColorSpace; gidMat.uniforms.uTex.value = t;
 }, undefined, () => {});
@@ -520,7 +520,7 @@ const dotFx = (() => {
   }
 
   function makeScanner(f) {           // while he thinks: a band of light sweeps down his face, lighting up the face's own dots
-    const m = f.cloud.material.clone(); m.userData = {}; m.opacity = 0; m.color.set(0xfff0c8);
+    const m = f.cloud.material.clone(); m.userData = {}; m.opacity = 0; m.color.set(0xffd98a);
     m.clippingPlanes = [new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Plane(new THREE.Vector3(0, -1, 0), 0)];
     const b = add(f, new THREE.Points(f.cloud.geometry, m));     // the same dots (shared geometry), so the band moves as he talks
     return { b, m, f, v: new THREE.Vector3() };
@@ -534,10 +534,10 @@ const dotFx = (() => {
     thinkAmt += (want - thinkAmt) * 0.08;
     if (thinkAmt > 0.01 && (!scanner || scanner.f !== f)) { if (scanner) scanner.b.visible = false; scanner = makeScanner(f); }
     if (scanner && scanner.f === f) {
-      const { b, m, v } = scanner, k = (t / 1.7) % 1, h = f.span * 0.07;
+      const { b, m, v } = scanner, k = (t / 1.7) % 1, h = f.span * 0.045;
       const yc = f.mid.y + f.span * (0.62 - 1.24 * k);             // top of the head to the chin, then again
-      b.visible = thinkAmt > 0.01; m.opacity = thinkAmt * 0.95 * Math.sin(Math.PI * k);
-      m.size = f.cloud.material.size * 1.8;
+      b.visible = thinkAmt > 0.01; m.opacity = thinkAmt * 0.85 * Math.sin(Math.PI * k);
+      m.size = f.cloud.material.size * 1.5;
       m.clippingPlanes[0].constant = -f.root.localToWorld(v.set(0, yc - h, 0)).y;
       m.clippingPlanes[1].constant = f.root.localToWorld(v.set(0, yc + h, 0)).y;
     }
@@ -938,7 +938,6 @@ function doSwap(url) {
   for (const k in mouthMorphs) delete mouthMorphs[k];
   window.__jvBlinkMorphs = [];
   jawBone = null; jawBoneRestQuat = null;
-  gidPlane.visible = true;
   document.getElementById('d-model').textContent = 'loading…';
   const myToken = ++avatarLoadToken;
   avatarLoader.load(url, (gltf) => {
@@ -1003,7 +1002,7 @@ function doSwap(url) {
   }, undefined, (err) => {
     if (myToken !== avatarLoadToken) return;
     document.getElementById('d-model').textContent = 'FALLBACK';
-    gidPlane.visible = true; avatarAlpha = 1;
+    gidPlane.visible = !window.__jvScan; avatarAlpha = 1;
   });
 }
 function loadAvatar(url) {
@@ -1187,7 +1186,7 @@ function updateScanFace(S, dt, t) {
   // Jarvis's gold (it follows his state colours); while he listens every dot glows
   const hr = window.__jvHear || 0;
   S.fade = Math.min(1, S.fade + dt * 1.5);
-  S.mat.color.copy(currentCool).multiplyScalar(1.3 + S.lis * 0.35 + hr * 0.4); S.mat.size = 0.014 * (1 + S.lis * 0.4 + hr * 0.3 + S.spk * 0.1);
+  S.mat.color.copy(currentCool).multiplyScalar(1.3 + S.lis * 0.15 + hr * 0.15); S.mat.size = 0.014 * (1 + S.lis * 0.2 + hr * 0.15 + S.spk * 0.1);   // brighter, but still gold, not white
   S.mat.opacity = S.fade * avatarAlphaForScan();
   if (avatarModel) avatarModel.visible = false;
 }
@@ -1274,7 +1273,7 @@ function applyColors() {
   sharedUniforms.uAccent.value.copy(currentCool).lerp(new THREE.Color(0xffffff), 0.45);
   headHalo.material.color.copy(currentCool);
   particleMat.color.copy(currentCool).lerp(new THREE.Color(0xffffff), 0.25);
-  bloomPass.strength = 0.10 + speakingAmount * 0.05 + (window.__jvBurst || 0) * 0.08 + (window.__jvSwapFx || 0) * 0.85 + (window.__jvHear || 0) * 0.3;
+  bloomPass.strength = 0.10 + speakingAmount * 0.05 + (window.__jvBurst || 0) * 0.08 + (window.__jvSwapFx || 0) * 0.85 + (window.__jvHear || 0) * 0.15;
   if (window.__jvSwapFx > 0) window.__jvSwapFx = Math.max(0, window.__jvSwapFx - 0.025);
   if (particleFaceMaterial) { const hr = window.__jvHear || 0;      // __jvHear: your voice while he listens (PC HUD)
     particleFaceMaterial.color.copy(currentCool).multiplyScalar(1 + hr * 0.45); particleFaceMaterial.size = 0.016 * (1 + speakingAmount * 0.35 + hr * 0.3); }
