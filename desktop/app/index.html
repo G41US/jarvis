@@ -2202,6 +2202,7 @@ function browserSpeak(text) {
 // ---------------------------------------------------------------- navigation (face <-> map)
 // nav.js is loaded on demand. If it ever fails, Jarvis still works; only the map screen is missing.
 var nav = null, navQueue = [], navLoading = false;
+window.__jvNavMessage = m => navMessage(m);     // for testing the map screen without a server
 function navMessage(m) {
   if (nav) { nav.handle(m); return; }
   navQueue.push(m);

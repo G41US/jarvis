@@ -43,9 +43,12 @@ body[data-nav="full"] #nav-frame.free .nav-recenter { opacity: 1; pointer-events
 #nav-map .nav-layer { position: absolute; inset: 0; opacity: 0; transition: opacity .6s; }
 #nav-map .nav-layer.ready { opacity: 1; }
 #nav-map canvas { width: 100%; height: 100%; display: block; }
-.nav-box { position: absolute; inset: 0; }
+#nav-map .nav-box { position: absolute !important; inset: 0; width: 100%; height: 100%; }   /* MapLibre's own CSS makes it position: relative, which left the map 0 px tall */
 .nav-note { position: absolute; right: 24px; bottom: 68px; text-align: right; font-size: 10px; letter-spacing: 2px; color: #ddbb88; text-transform: uppercase; opacity: .8; }
 body[data-nav] #hud { z-index: 7; }
+body[data-nav="full"] #pc-hello { opacity: 0; pointer-events: none; }        /* the turn banner sits where the greeting was */
+body[data-nav="full"] #pc-pill { bottom: 112px; }                              /* above the arrival bar, not on top of it */
+body[data-nav="full"] #pc-gauges { opacity: 0; pointer-events: none; }        /* the face orb sits there while driving */
 body[data-nav="full"] #nav-frame { opacity: 1; clip-path: circle(160vmax at var(--orb-cx) var(--orb-cy)); }
 body[data-nav="full"] #three { z-index: 5; pointer-events: none;
   transform: translate(var(--orb-tx), var(--orb-ty)) scale(var(--orb-s)); clip-path: circle(var(--orb-r) at 50% 45%); }
