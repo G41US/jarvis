@@ -4166,10 +4166,24 @@ async def stream_chat(user_text: str):
         except Exception: pass
 
 # ---- the everyday commands answered on the spot, Siri-style: no model call, so they're instant
-_Q_LEAD = re.compile(r"^(?:(?:hey |ok(?:ay)? )?jarvis|please|can you|could you|would you)[,\s]+", re.I)
+_Q_LEAD = re.compile(r"^(?:(?:(?:hey |ok(?:ay)? )?jarvis|okay|ok|alright|all right|so|uh|um|please|can you|could you|would you|i want you to|i need you to|go ahead and)[,\s]+)+", re.I)
 _Q_TIME = re.compile(r"^(?:what(?:'s| is) the time|what time is it|(?:tell me )?the time|time)(?: now| right now)?$", re.I)
 _Q_DATE = re.compile(r"^(?:what(?:'s| is) (?:the date|today(?:'s date)?)|what day is (?:it|today)|(?:today's )?date)(?: today)?$", re.I)
 _Q_OPEN = re.compile(r"^(?:open|launch)(?: up)?(?: the| my)? (.+?)(?: app)?$", re.I)
+_Q_OPEN_TYPE = re.compile(r"^(?:open|launch)(?: up)?(?: the| my)? (.+?)(?: app)?,? and (?:then )?(?:type|write)(?: in| out)? (.+)$", re.I)
+_Q_TYPE_IN = re.compile(r"^(?:type|write)(?: in| out)? (.+?) (?:in|into|on) (?:the |my |a )?(?:new )?(.+?)(?: app)?$", re.I)
+_Q_TYPE = re.compile(r"^type(?! of\b)(?: in| out)? (.+)$", re.I)
+_Q_APP_SOUNDS = {"notes pad": "notepad", "notes part": "notepad", "notes pod": "notepad", "note pad": "notepad", "notepad++": "notepad",
+                 "new spot": "notepad", "next part": "notepad", "calculator app": "calculator"}
+
+def _app_named(said):
+    """'notes part', 'note pad', 'Notes Pad' -> notepad: what speech recognition makes of app names, matched to a known app."""
+    import difflib
+    n = re.sub(r"[^a-z0-9+ ]", "", (said or "").lower()).strip()
+    n = _Q_APP_SOUNDS.get(n, n)
+    if n in _APP_ALIASES: return n
+    close = difflib.get_close_matches(n, list(_APP_ALIASES), n=1, cutoff=0.75)
+    return close[0] if close else None
 _Q_VOL = re.compile(r"^(?:(?:turn|put) (?:the )?(?:volume|sound|it) (up|down)|(?:volume|sound) (up|down)|(mute|unmute)(?: (?:the )?(?:sound|volume|pc|computer))?"
                     r"|(?:set )?(?:the )?volume (?:to |at )?(\d{1,3})(?: percent| %)?)$", re.I)
 _Q_MEDIA = re.compile(r"^(pause|resume|play|next song|next track|skip(?: (?:this|the) song)?|previous song|previous track|go back a song|stop the music)$", re.I)
@@ -4180,12 +4194,26 @@ _Q_NUM = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "five": 5, "ten": 10,
 def _quick_reply(text):
     t = re.sub(r"[\s.!?,]+$", "", _Q_LEAD.sub("", (text or "").strip())).strip()
     t = re.sub(r"[,\s]+(?:please|jarvis|thanks)$", "", t, flags=re.I)
-    if len(t) > 60: return None
+    t = re.sub(r"\s+for me$", "", t, flags=re.I)
+    if len(t) > 90: return None
     if _Q_TIME.match(t): return time.strftime("It's %I:%M %p.").replace(" 0", " ").replace("It's 0", "It's ")
     if _Q_DATE.match(t): return time.strftime("It's %A, %B ") + str(int(time.strftime("%d"))) + "."
     run = lambda tool, **a: str(_exec_tool(tool, json.dumps(a)))
+    m = _Q_OPEN_TYPE.match(t)                          # "open Notepad and type philosophy": both, in order, no screen reading
+    if m and _app_named(m.group(1)):
+        opened = run("open_app", name=_app_named(m.group(1)))
+        if not opened.lower().startswith("opened"): return opened
+        typed = run("type_text", text=m.group(2).strip(" \"'"))
+        return f"{opened.rstrip('.')} and typed it." if typed.startswith("Done") else f"{opened} {typed}"
+    m = _Q_TYPE_IN.match(t)                            # "type HTML into Notepad"
+    if m and _app_named(m.group(2)):
+        opened = run("open_app", name=_app_named(m.group(2)))
+        typed = run("type_text", text=m.group(1).strip(" \"'"))
+        return "Typed it." if typed.startswith("Done") else typed
+    m = _Q_TYPE.match(t)                               # "type hello": into whatever is in front
+    if m: return "Typed it." if run("type_text", text=m.group(1).strip(" \"'")).startswith("Done") else None
     m = _Q_OPEN.match(t)
-    if m and m.group(1).lower() in _APP_ALIASES: return run("open_app", name=m.group(1))
+    if m and _app_named(m.group(1)): return run("open_app", name=_app_named(m.group(1)))
     m = _Q_VOL.match(t)
     if m:
         if m.group(4): return run("set_volume", action="set", level=min(100, int(m.group(4))))

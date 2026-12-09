@@ -19,10 +19,21 @@ class QuickTests(unittest.TestCase):
         for said in ["Jarvis, open Notepad.", "turn the volume up", "set volume to 40", "mute", "next song", "pause",
                      "set a timer for 5 minutes", "a 10 second timer", "Hey Jarvis, set a timer for an hour please"]:
             self.assertEqual(q(said), "ok", said)
-        self.assertEqual(ran, [("open_app", {"name": "Notepad"}), ("set_volume", {"action": "up"}), ("set_volume", {"action": "set", "level": 40}),
+        self.assertEqual(ran, [("open_app", {"name": "notepad"}), ("set_volume", {"action": "up"}), ("set_volume", {"action": "set", "level": 40}),
                                ("set_volume", {"action": "mute"}), ("media_control", {"action": "next"}), ("media_control", {"action": "play_pause"}),
                                ("set_timer", {"seconds": 300, "label": "timer"}), ("set_timer", {"seconds": 10, "label": "timer"}),
                                ("set_timer", {"seconds": 3600, "label": "timer"})])
+
+    def test_open_and_type_runs_both_without_the_screen(self):
+        ran = []
+        ns = {"re": re, "time": time, "json": json,
+              "_exec_tool": lambda n, a: ran.append((n, json.loads(a))) or ("Opened Notepad." if n == "open_app" else "Done: typed it.")}
+        exec(ALIASES, ns); exec(BLOCK, ns); q = ns["_quick_reply"]
+        self.assertEqual(q("I want you to open notes part and type in philosophy."), "Opened Notepad and typed it.")
+        self.assertEqual(q("Okay, type HTML into the notes pod"), "Typed it.")
+        self.assertEqual(q("Open Notes Pad for me."), "Opened Notepad.")
+        self.assertEqual(ran[:2], [("open_app", {"name": "notepad"}), ("type_text", {"text": "philosophy"})])
+        self.assertIsNone(q("type of music do you like"))
 
     def test_time_and_date_need_no_tool(self):
         q, ran = load()
