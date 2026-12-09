@@ -4706,6 +4706,14 @@ try:                                             # durable autonomy intake and o
     import autonomy_runtime; autonomy_runtime.install(globals())
 except Exception as e: print(f"[AUTONOMY] not loaded: {type(e).__name__}: {e}")
 
+try:                                             # specialist proposal orchestration; no direct execution tools
+    import autonomy_agents; autonomy_agents.install(globals())
+except Exception as e: print(f"[AGENTS] not loaded: {type(e).__name__}: {e}")
+
+try:                                             # explicitly scoped, bounded defensive asset inventory
+    import cyber_intel; cyber_intel.install(globals())
+except Exception as e: print(f"[CYBER] not loaded: {type(e).__name__}: {e}")
+
 if __name__ == "__main__":
     import subprocess, sys
     wake_proc = None
