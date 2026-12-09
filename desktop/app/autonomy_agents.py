@@ -95,6 +95,14 @@ def install(namespace: dict[str, Any]) -> None:
     from fastapi import HTTPException
     planner = MultiAgentPlanner(runtime.model_router) if runtime is not None else None
 
+    register_tool = namespace.get("tool")
+    if planner is not None and callable(register_tool):
+        @register_tool("multi_agent_plan", "Ask JARVIS's specialist agents to prepare and independently review a proposal. This tool does not execute the plan.",
+                       {"goal": {"type": "string", "description": "The objective to plan and review"}}, ["goal"])
+        def _multi_agent_plan(goal: str):
+            try: return planner.plan(goal)
+            except Exception as exc: return f"Specialist planning failed: {type(exc).__name__}"
+
     @app.get("/autonomy/agents/status")
     async def autonomy_agents_status():
         return {"available": planner is not None, "execution_enabled": False,
