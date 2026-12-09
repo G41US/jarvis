@@ -9,13 +9,14 @@ psutil
 pyperclip
 requests
 faster-whisper
-piper-tts
+piper-tts==1.8.0  # 1.9.0 with onnxruntime 1.32 crashes the whole app on the first spoken word (Dec 2026)
 reportlab
 python-docx
 python-dateutil
 openwakeword
 pyaudio
-numpy
+numpy==2.5.4
+onnxruntime==1.31.1   # the last pair known to speak without crashing
 fastembed
 spotipy
 opencv-python
@@ -27,3 +28,4 @@ sherpa-onnx==1.13.8
 uiautomation==2.0.29; sys_platform == "win32"
 websockets>=12
 pyautogui
+ctranslate2==4.8.5   # same as the last build that ran without crashing

@@ -2573,6 +2573,7 @@ unlockAudio(); setInterval(() => { if ([audioCtx, audioCaptureCtx].some(c => c &
       try { micStream && micStream.getTracks().forEach(t => t.stop()); } catch (er) {}
       muted = true; cancelAllSpeech();
       document.body.classList.add('pc-retired');
+      setTimeout(() => { try { window.close(); } catch (er) {} }, 1500);   // don't linger as a silent copy of him
     };
     bc.postMessage('new');
   } catch (e) {}
