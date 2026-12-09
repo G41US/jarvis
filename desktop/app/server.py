@@ -4511,8 +4511,22 @@ async def setup_status():
 
 @app.post("/setup/key")
 async def setup_key(payload: dict = Body(...)):
-    global GROQ_API_KEY, groq_client
+    global GROQ_API_KEY, groq_client, GEMINI_KEY
     key = ((payload.get("key") or "").strip().strip('"').strip("'").split() or [""])[0]
+    if key.startswith("AIza") and len(key) > 30:          # a Google Gemini key: the stand-in brain and screen reader
+        try:
+            import requests
+            ok = (await asyncio.to_thread(requests.get, "https://generativelanguage.googleapis.com/v1beta/openai/models",
+                                          headers={"Authorization": f"Bearer {key}"}, timeout=15)).status_code == 200
+        except Exception: return {"ok": False, "error": "Couldn't reach Google. Check the internet connection and try again."}
+        if not ok: return {"ok": False, "error": "Google didn't accept that key. Copy it again from AI Studio."}
+        path = os.path.join(_PROJECT_DIR, ".env"); lines = []
+        if os.path.exists(path):
+            with open(path, encoding="utf-8-sig") as f: lines = [l.rstrip("\n") for l in f if not l.strip().startswith("GEMINI_API_KEY=")]
+        with open(path, "w", encoding="utf-8") as f: f.write("\n".join(lines + [f"GEMINI_API_KEY={key}"]) + "\n")
+        os.environ["GEMINI_API_KEY"] = key; GEMINI_KEY = key
+        print(f"[SETUP] Gemini key saved (ends ...{key[-4:]}).")
+        return {"ok": True}
     if not key.startswith("gsk_") or len(key) < 20:
         return {"ok": False, "error": "That doesn't look like a Groq key. They start with gsk_ and are about 56 characters."}
     try:
@@ -4530,6 +4544,18 @@ async def setup_key(payload: dict = Body(...)):
     os.environ["GROQ_API_KEY"] = key; GROQ_API_KEY = key; groq_client = client; GROQ_STATE["bad"] = False
     print(f"[SETUP] Groq key saved (ends ...{key[-4:]}).")
     return {"ok": True}
+
+@app.get("/setup/gemini")
+async def setup_gemini_page():
+    return HTMLResponse("""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Gemini key</title>
+<body style="background:#0b0b0d;color:#f3e6cc;font:16px system-ui;display:grid;place-items:center;min-height:100vh;margin:0">
+<div style="width:min(460px,90vw)"><h2 style="color:#f5c97a;margin:0 0 6px">Gemini key for Jarvis</h2>
+<p style="color:#a89a80;margin:0 0 18px">Paste the key from aistudio.google.com (it starts with AIza). Jarvis uses it when Groq's free allowance runs out.</p>
+<input id=k type=password autocomplete=off placeholder="AIza..." style="width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #5a4a2a;background:#16140f;color:#fff;font-size:16px">
+<button id=b style="margin-top:12px;width:100%;padding:12px;border:0;border-radius:10px;background:#f5c97a;color:#111;font-weight:700;font-size:16px">Save</button>
+<p id=m style="min-height:22px"></p></div>
+<script>b.onclick=async()=>{m.textContent='Checking...';const r=await(await fetch('/setup/key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:k.value})})).json();
+m.textContent=r.ok?'Saved. Jarvis will use Gemini whenever Groq runs out.':r.error;if(r.ok)k.value=''}</script>""")
 
 @app.get("/")
 async def root():
