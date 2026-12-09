@@ -1821,9 +1821,17 @@ function speakUnprompted(text) {
 }
 window.__jvSay = text => { addMsg(text, 'jarvis'); speakUnprompted(text); };     // for the HUD's own news ("that song won't play here")
 
+let pageVersion = null;      // after an update Jarvis keeps his window: when the new version answers, the page reloads itself
+function checkVersion() {
+  fetch('/update/check').then(r => r.ok ? r.json() : null).then(s => {
+    if (!s || !s.current) return;
+    if (pageVersion && s.current !== pageVersion) location.reload(); else pageVersion = s.current;
+  }).catch(() => {});
+}
 function connectWS() {
   try {
     ws = new WebSocket(`ws://${location.host}/ws`);
+    ws.addEventListener('open', checkVersion);
     ws.onmessage = (e) => {
       const data = e.data;
       if (data === 'wake') onWakeEvent();
@@ -2088,11 +2096,16 @@ function appendJarvisSentence(text) {
   if (nav) { try { nav.caption(body.textContent, 'jarvis'); } catch (e) {} }
 }
 
-function fetchTts(text, signal) {
-  return fetch('/speak', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, voice: currentVoice }), signal,
-  }).catch(() => null);
+async function fetchTts(text, signal) {
+  for (let i = 0; i < 4; i++) {           // Jarvis restarting (an update): wait for his own voice rather than fall back to Windows' voice
+    const r = await fetch('/speak', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, voice: currentVoice }), signal,
+    }).catch(() => null);
+    if (r || (signal && signal.aborted)) return r;
+    await new Promise(ok => setTimeout(ok, 1500));
+  }
+  return null;
 }
 
 function enqueueSpeech(text) {
@@ -2115,7 +2128,8 @@ async function playSpeechChunk(text, pre, sig) {
   try {
     const r = await ttsPromise;
     if (signal.aborted) return;
-    if (!r || r.status === 204) { setState('speaking'); sayCaption(text, text.length * 0.07); await browserSpeak(text); return; }
+    if (!r) { sayCaption(text, text.length * 0.07); return; }      // no server: words on screen only, never a stranger's voice
+    if (r.status === 204) { setState('speaking'); sayCaption(text, text.length * 0.07); await browserSpeak(text); return; }
     const blob = await r.blob();
     if (signal.aborted) return;
     const audio = new Audio(URL.createObjectURL(blob));
@@ -2229,7 +2243,8 @@ function guidanceSay(text, opts = {}) {
       try { rememberJarvisReply(text); } catch (e) {}
       const r = await fetchTts(text, sig);
       if (sig.aborted) return;
-      if (!r || r.status === 204) { await browserSpeak(text); return; }
+      if (!r) return;
+      if (r.status === 204) { await browserSpeak(text); return; }
       const blob = await r.blob();
       if (sig.aborted) return;
       const audio = new Audio(URL.createObjectURL(blob)); guideAudio = audio;

@@ -330,11 +330,13 @@ def main():
     lock = socket.socket()
     try: lock.bind(("127.0.0.1", PORT + 1))   # held while this copy runs: opening Jarvis again brings his window back
     except OSError:
-        try:
-            import urllib.request
-            urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
-                urllib.request.Request(URL + "/app/open_window", data=b"{}", headers={"Content-Type": "application/json"}), timeout=3)
-        except Exception: open_window(home)
+        # Jarvis is already running (maybe still starting up): ask it to show its window; never open a second one ourselves
+        import urllib.request
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        for _ in range(45):
+            try:
+                opener.open(urllib.request.Request(URL + "/app/open_window", data=b"{}", headers={"Content-Type": "application/json"}), timeout=3); break
+            except Exception: time.sleep(2)
         return
     print(f"[APP] Jarvis starting, data in {home}")
     sync_app_files(home)
@@ -348,11 +350,16 @@ def main():
         S["loop"] = True; quick = 0
         try:
             while not S["quitting"]:
+                if WIN and _find_hwnd():      # his window from before a restart or update is still open: keep it, never stack another
+                    while _find_hwnd() and not S["quitting"]: time.sleep(1)
+                    if S["quitting"]: return
+                    hidden = True; continue
                 t = time.time()
                 S["win"] = open_window(home, hidden=hidden)
                 if S["win"] is None: return                      # opened in the normal browser: nothing of ours to watch
                 S["win"].wait()
                 if S["quitting"]: return
+                if WIN and _find_hwnd(): continue                # the browser handed the window to a copy already running: watch that
                 if not WIN: print("[APP] window closed, stopping"); quit_all(); return
                 quick = quick + 1 if time.time() - t < 4 else 0   # the browser handed off or crashed: don't spin
                 if quick >= 3: print("[APP] the window keeps closing straight away; not reopening it"); return
