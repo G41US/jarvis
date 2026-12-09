@@ -17,6 +17,7 @@ on:
     paths:
       - "desktop/app/autonomy_*.py"
       - "desktop/app/cyber_intel.py"
+      - "desktop/app/agent.py"
       - "server/worker.js"
       - "server/worker.test.mjs"
       - "tests/python/**"
