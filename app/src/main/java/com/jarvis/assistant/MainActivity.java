@@ -118,6 +118,7 @@ public class MainActivity extends Activity {
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
         // Keep remote WebView inspection available only in developer builds.
+        // Release builds remain non-debuggable even when the app is sideloaded.
         WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0);
 
         final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
