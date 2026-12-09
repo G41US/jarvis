@@ -2211,6 +2211,10 @@ def _describe_image(data_url, question):
                     _groq_failed(e)
                     if re.search(r"model_not_found|decommissioned|does not exist|not supported", str(e), re.I):
                         GROQ_VISION_MODELS.remove(model); break                                         # renamed: the next model
+                    if attempt == 1 and re.search(r"rate.?limit|\b429\b", str(e), re.I):                 # per-minute limit: worth waiting out
+                        w = re.search(r"try again in (?:(\d+)m)?([\d.]+)(ms|s)", str(e))
+                        secs = int(w.group(1) or 0) * 60 + float(w.group(2)) / (1000 if w.group(3) == "ms" else 1) if w else 3
+                        if secs <= 20: time.sleep(max(1.0, secs) + 0.5); continue
                     return None      # Groq is there but failed, or the internet is down: a local model would only tie up the PC
     # Ollama only when Groq can't be used at all, and only until it fails once (a model it can't run kept the processor busy for nothing)
     if _groq_usable() or not _OLLAMA_VISION["ok"]: return None
@@ -2224,7 +2228,23 @@ def _describe_image(data_url, question):
 
 @tool("look_at_screen", "Look at the user's screen (he picks the window or screen to share) and describe it or answer a question about it: "
       "'what's on my screen', 'read this error', 'what does this say'.", {"question": {"type": "string", "description": "what he wants to know about it"}})
+def _grab_screen_url():
+    """The whole screen straight from Windows: no share picker, so a background job can look too."""
+    try:
+        import io
+        from PIL import ImageGrab
+        shot = ImageGrab.grab(all_screens=True); shot.thumbnail((1600, 1600))
+        buf = io.BytesIO(); shot.convert("RGB").save(buf, "JPEG", quality=75)
+        return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+    except Exception as e:
+        print(f"[VISION] screen grab: {type(e).__name__}: {e}"); return None
+
 def _look_at_screen(question: str = ""):
+    ask = (question.strip() + " Answer briefly from what's on the screen." if question and question.strip()
+           else "Briefly describe what's on this screen, focusing on the main window: what app it is and what it shows.")
+    if platform.system() == "Windows":
+        url = _grab_screen_url()
+        if url: return _describe_image(url, ask) or "I couldn't analyse the screen just now."
     rid = secrets.token_hex(4)
     evt = threading.Event()
     _pending_vision[rid] = {"event": evt, "image_b64": None}
