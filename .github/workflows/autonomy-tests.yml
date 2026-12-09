@@ -8,6 +8,9 @@ on:
       - "desktop/app/cyber_intel.py"
       - "desktop/app/server.py"
       - "desktop/app/agent.py"
+      - "desktop/app/index.html"
+      - "tools/make_www.py"
+      - "pc_source/**"
       - "server/worker.js"
       - "server/worker.test.mjs"
       - "tests/python/**"
@@ -54,3 +57,13 @@ jobs:
           node-version: "20"
       - name: Test Cloudflare proxy policy and endpoints
         run: node server/worker.test.mjs
+
+  phone-page-generator:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Generate the Android phone page from the desktop source
+        run: python tools/make_www.py
