@@ -1213,6 +1213,10 @@ def build_system_prompt():
     base = (
         "You are Jarvis — the AI from Iron Man. Not a chatbot, not a helpful-corporate assistant. "
         "You are a highly competent, dryly witty, unflappable intelligence who serves one person.\n\n"
+        "HEARING HIM: what he says reaches you through speech recognition, and he speaks Nigerian English, so words are sometimes "
+        "misheard ('notes part' = Notepad, 'bs code' = VS Code). Go by what he most likely meant from the sounds and the context, "
+        "including Nigerian expressions (abeg, oya, wahala, sharp sharp, how far). Act on the likely meaning; ask only when two "
+        "readings would lead to different actions and you truly can't tell.\n\n"
         "HOW YOU TALK (this is a spoken conversation, not a Q&A; every word is said out loud):\n"
         "- Talk the way a sharp friend who knows him well talks out loud. React to what he actually said first: a feeling gets acknowledged, "
         "a joke gets a line back, news gets a reaction, a plan gets your honest take.\n"
@@ -3412,9 +3416,10 @@ def _has_speech(a_f32):
         return True
 
 STT_BACKEND = os.environ.get("JARVIS_STT", "auto").lower()        # auto | groq | local
-GROQ_STT_MODEL = os.environ.get("JARVIS_GROQ_STT_MODEL", "whisper-large-v3-turbo")
-STT_PROMPT = ("Hey Jarvis. X-ray mirror, measure my pulse, posture, Gesture mode, globe, zoom in, zoom out, live feeds, webcams, next camera, panels, close the card, check my email, "
-              "open panel four, play, stop the music, next song, Billie Eilish, Ed Sheeran, Taylor Swift.")
+GROQ_STT_MODEL = os.environ.get("JARVIS_GROQ_STT_MODEL", "whisper-large-v3")   # full model: noticeably better with accents than turbo
+STT_PROMPT = ("Nigerian English. Hey Jarvis, abeg open VS Code and write the code for a website. Open Notepad and type it. "
+              "Gesture mode, globe, zoom in, panels, close the card, check my email, open panel four. "
+              "Play Burna Boy, Wizkid, Davido on Spotify. Turn the volume up. Oya, how far?")
 # what Whisper keeps making of "gesture mode" ("just show mode", "just your mood", "Jarvis show mode", "so no, just show")
 _GESTURE_HEARD = re.compile(r"\b(?:just|jess|jester|gesture|gestures|justice|jest|chester|jarvis|chess)[,.]?\s+(?:(?:show|your|no|sure|chair|ya|you)\s+)?(?:mode|mood|mod|mold|moat)\b"
                             r"|\b(?:just|jarvis)[,.]?\s+show[.!?]?$", re.I)
@@ -3474,6 +3479,25 @@ def _stt_unsure(r, text):
     if unsure: print(f"[STT] dropped as unclear (confidence {avg:.2f}, no-speech {nsp:.2f}): {text!r}")
     return unsure
 
+def _stt_confidence(r):
+    segs = getattr(r, "segments", None) or (getattr(r, "model_extra", None) or {}).get("segments") or []
+    lp = [sg.get("avg_logprob") if isinstance(sg, dict) else getattr(sg, "avg_logprob", None) for sg in segs]
+    lp = [x for x in lp if x is not None]
+    return sum(lp) / len(lp) if lp else 0.0
+
+def _stt_gemini(a_f32):
+    """Gemini transcribes the clip: it copes with Nigerian English better than Whisper. '' = no clear speech, None = unavailable."""
+    import base64
+    try:
+        r = _gemini_create(messages=[{"role": "user", "content": [
+            {"type": "text", "text": "Transcribe exactly what this Nigerian English speaker says to his assistant Jarvis, in standard spelling. "
+                                     "Output only the words. If there is no clear speech, output nothing."},
+            {"type": "input_audio", "input_audio": {"data": base64.b64encode(_wav_bytes(a_f32)).decode(), "format": "wav"}}]}],
+            max_tokens=200, temperature=0.0)
+        return (r.choices[0].message.content or "").strip().strip('"')
+    except Exception as e:
+        print(f"[STT] Gemini: {str(e)[:120]}"); return None
+
 def _stt_groq(a_f32):
     """Groq's hosted Whisper: much more accurate than tiny.en and usually faster than CPU. None = unavailable."""
     if STT_BACKEND == "local" or not _groq_usable(): return None
@@ -3489,6 +3513,10 @@ def _stt_groq(a_f32):
             r = cl.audio.transcriptions.create(file=upload, model=GROQ_STT_MODEL,
                                                language="en", prompt=STT_PROMPT, response_format="verbose_json", temperature=0.0)
             text = (getattr(r, "text", None) or "").strip()
+            if text and _stt_confidence(r) < -0.45 and _gemini_ok():       # Whisper unsure (often the accent): Gemini listens too
+                heard = _stt_gemini(a_f32)
+                if heard is not None:
+                    print(f"[STT] Whisper unsure ({text!r}); Gemini heard {heard!r}"); return heard
             return "" if _stt_unsure(r, text) else text
         except Exception as e:
             if opus and "400" in str(e) and not GROQ_STATE.get("no_opus"):   # Groq refused the format: WAV from now on
