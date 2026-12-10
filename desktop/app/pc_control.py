@@ -72,6 +72,31 @@ def _focus(title, wait=6.0):
         time.sleep(0.3)
     return False
 
+def _save_writing(body, request):
+    """Save what Jarvis wrote under Documents/Jarvis, named after the request, with an extension that fits the content."""
+    low = body.lstrip()[:400].lower()
+    ext = (".html" if low.startswith(("<!doctype", "<html")) else ".py" if re.match(r"(import |from \S+ import |def |#!/usr/bin/env python)", low)
+           else ".js" if re.match(r"(const |let |function |import .+ from )", low) else ".css" if re.match(r"[.#]?[\w-]+\s*\{", low) else ".txt")
+    words = [w for w in re.findall(r"[a-z0-9]+", request.lower()) if w not in _FILLER][:5]
+    folder = os.path.join(os.path.expanduser("~"), "Documents", "Jarvis"); os.makedirs(folder, exist_ok=True)
+    base = "-".join(words) or "jarvis"; path = os.path.join(folder, base + ext); n = 2
+    while os.path.exists(path): path = os.path.join(folder, f"{base}-{n}{ext}"); n += 1
+    with open(path, "w", encoding="utf-8") as f: f.write(body)
+    return path
+
+_FILLER = set("i want wanted you to open the a an and then write put code there for in into on vs visual studio notepad please jarvis can could "
+              "would create make build some me my of it this that".split())
+
+def _app_exe(name):
+    """The program to hand a file to: VS Code's Code.exe (its 'code' command is a batch file) or whatever is on PATH."""
+    import shutil
+    if name == "code":
+        for base in (os.environ.get("LOCALAPPDATA", ""), os.environ.get("ProgramFiles", ""), os.environ.get("ProgramFiles(x86)", "")):
+            for sub in (("Programs", "Microsoft VS Code", "Code.exe"), ("Microsoft VS Code", "Code.exe")):
+                p = os.path.join(base, *sub)
+                if base and os.path.exists(p): return p
+    return shutil.which(name) if name else None
+
 def _snapshot(elements):
     """Screenshot with every clickable thing boxed and numbered (the model picks a number, not a guessed spot)."""
     from PIL import ImageGrab, ImageDraw
@@ -324,7 +349,7 @@ def install(ns):
 
     @tool("write_into_app",
           "Write something and put it straight into an app: 'open VS Code and write the code for a 3D website', 'write a letter in Notepad', "
-          "'put a shopping list in Word'. It writes the content itself (code, letter, list...), opens the app, starts a new file and pastes it.",
+          "'put a shopping list in Word'. It writes the content itself (code, letter, list...), saves it in Documents/Jarvis and opens that file in the app.",
           {"app": {"type": "string", "description": "notepad, vs code, word..."}, "request": {"type": "string", "description": "what to write, in his words"}},
           ["app", "request"])
     def write_into_app(app="", request=""):
@@ -337,13 +362,16 @@ def install(ns):
             body = re.sub(r"^```[\w-]*\n|\n?```\s*$", "", (r.choices[0].message.content or "").strip())
         except Exception as e: print(f"[WRITE] {type(e).__name__}: {str(e)[:160]}"); return f"I couldn't write that just now ({type(e).__name__})."
         if not body: return "I couldn't write that just now."
-        print(f"[WRITE] {len(body.splitlines())} lines ready; opening {app}")
-        opened = str(ns["_exec_tool"]("open_app", json.dumps({"name": app})))
-        title = ns["_app_title"](ns["_app_named"](app) or app.lower())
-        if not _focus(title, wait=12): return f"{opened} But I couldn't bring it to the front to write in it."
-        _do({"action": "key", "keys": "ctrl+n"}, [], 1); time.sleep(1.0)          # a fresh file or tab, so nothing he had is overwritten
-        _do({"action": "type", "text": body}, [], 1)
-        return f"Written into {title}: {len(body.splitlines())} lines."
+        named = ns["_app_named"](app) or app.lower(); title = ns["_app_title"](named)
+        path = _save_writing(body, request)
+        print(f"[WRITE] {len(body.splitlines())} lines saved to {path}; opening it in {title}")
+        exe = _app_exe(ns["_APP_ALIASES"].get(named, named))
+        if exe:                                         # open the saved file itself: nothing depends on keystrokes landing in a half-started app
+            import subprocess; subprocess.Popen([exe, path])
+            if _focus(os.path.basename(path), wait=20): return f"Written into {title}: {len(body.splitlines())} lines, saved as {os.path.basename(path)} in Documents, Jarvis."
+            print(f"[WRITE] {title} didn't show {os.path.basename(path)} in time")
+        os.startfile(path) if WIN else None             # an app we can't start with a file: open it with whatever handles that kind of file
+        return f"I saved it as {os.path.basename(path)} in Documents, Jarvis, and opened it."
 
     @tool("browse",
           "Open a new browser tab and go somewhere or search: 'open a new tab in Chrome and search X', 'search X on YouTube / Amazon / "
