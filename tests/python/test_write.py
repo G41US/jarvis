@@ -38,6 +38,13 @@ class WriteTests(unittest.TestCase):
             if real: sys.modules["requests"] = real
             else: sys.modules.pop("requests")
 
+    def test_the_file_is_taken_out_of_a_chatty_reply(self):
+        ns = {"os": os, "re": re}
+        exec(SRC[SRC.index("def _just_the_file"):SRC.index("def _claude_cli")], ns)
+        page = "<!DOCTYPE html>\n<html><body>hi</body></html>"
+        for reply in ["Here's your site:\n```html\n" + page + "\n```\nEnjoy!", "Sure! " + page + " Hope you like it.", page]:
+            self.assertEqual(ns["_just_the_file"](reply), page)
+
 
 if __name__ == "__main__":
     unittest.main()

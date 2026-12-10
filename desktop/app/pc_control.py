@@ -72,6 +72,46 @@ def _focus(title, wait=6.0):
         time.sleep(0.3)
     return False
 
+_CODE_ASK = re.compile(r"\b(code|program|script|website|web ?site|web ?page|landing page|html|python|javascript|game|app)\b", re.I)
+
+def _unfence(text): return re.sub(r"^```[\w-]*\n|\n?```\s*$", "", (text or "").strip())
+
+def _just_the_file(text):
+    """The file inside a reply that may add a sentence before or after it."""
+    text = text or ""
+    m = re.search(r"```[\w-]*\n(.*?)\n```", text, re.S)
+    if m: return m.group(1).strip()
+    low = text.lower(); i = low.find("<!doctype")
+    if i >= 0: return text[i:low.rfind("</html>") + 7 if "</html>" in low else len(text)].strip()
+    return text.strip()
+
+def _claude_cli():
+    import shutil
+    home = os.path.expanduser("~")
+    for p in (shutil.which("claude"), os.path.join(home, ".local", "bin", "claude.exe"), os.path.join(home, "AppData", "Roaming", "npm", "claude.cmd")):
+        if p and os.path.exists(p): return p
+    return None
+
+def _claude_write(rule, request):
+    """Code written by Claude Opus through Claude Code signed in to his Claude plan (no API key, no extra bill). '' when not set up or out of usage."""
+    exe = _claude_cli()
+    if not exe: return ""
+    import subprocess, tempfile
+    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}   # a key in the environment would bill the API instead of his plan
+    ask = (rule + " Make it detailed, polished and beautiful: real layout, animation, interaction and finishing touches. "
+           "Reply with the complete file only.\n\nRequest: " + request)
+    for model in ("opus", "sonnet"):
+        try:
+            out = subprocess.run([exe, "-p", "--model", model, "--output-format", "text"], input=ask, capture_output=True, text=True,
+                                 encoding="utf-8", timeout=420, env=env, cwd=tempfile.gettempdir(),
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            body = _just_the_file(out.stdout)
+            if out.returncode == 0 and len(body) > 200:
+                print(f"[WRITE] written by Claude ({model})"); return body
+            print(f"[WRITE] Claude {model}: exit {out.returncode} {(out.stderr or out.stdout)[:160]!r}")
+        except Exception as e: print(f"[WRITE] Claude {model}: {type(e).__name__}")
+    return ""
+
 def _dead_links(body):
     """The script, style and import-map URLs in a web page that don't load (a dead CDN link leaves the page blank)."""
     if "<html" not in body[:2000].lower() and "<!doctype" not in body[:200].lower(): return []
@@ -367,9 +407,7 @@ def install(ns):
           ["app", "request"])
     def write_into_app(app="", request=""):
         if RUN["busy"]: return "I'm working the screen right now. Say stop first."
-        try:
-            r = ns["_groq_create"](model=ns["GROQ_MODEL"], max_tokens=4000, temperature=0.3, messages=[
-                {"role": "system", "content": f"Write exactly what is asked; it goes straight into {app}. Output only the content itself: "
+        rule = (f"Write exactly what is asked; it goes straight into {app}. Output only the content itself: "
                  "no explanation, no markdown fences. A poem, letter, story, list or notes is plain text, never HTML or code. Only when he "
                  "asks for code, a program, a website or a web page, write complete runnable code (a website: one self-contained HTML file). "
                  "For 3D use three.js exactly like this, nothing older: <script type=\"importmap\">{\"imports\":{\"three\":"
@@ -377,10 +415,14 @@ def install(ns):
                  "\"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/\"}}</script> then <script type=\"module\"> import * as THREE "
                  "from 'three'; import { OrbitControls } from 'three/addons/controls/OrbitControls.js'; "
                  "Use no outside images, textures, 3D models or fonts (made-up URLs don't load): colours, emissive or standard materials, "
-                 "lights and shapes built in code only, bright enough to see on a dark background."},
-                {"role": "user", "content": request}])
-            body = re.sub(r"^```[\w-]*\n|\n?```\s*$", "", (r.choices[0].message.content or "").strip())
-        except Exception as e: print(f"[WRITE] {type(e).__name__}: {str(e)[:160]}"); return f"I couldn't write that just now ({type(e).__name__})."
+                 "lights and shapes built in code only, bright enough to see on a dark background.")
+        body = _claude_write(rule, request) if _CODE_ASK.search(request) else ""   # code: Claude Opus on his own Claude plan, when installed
+        if not body:
+            try:
+                r = ns["_groq_create"](model=ns["GROQ_MODEL"], max_tokens=4000, temperature=0.3, messages=[
+                    {"role": "system", "content": rule}, {"role": "user", "content": request}])
+                body = _unfence(r.choices[0].message.content)
+            except Exception as e: print(f"[WRITE] {type(e).__name__}: {str(e)[:160]}"); return f"I couldn't write that just now ({type(e).__name__})."
         if not body: return "I couldn't write that just now."
         dead = _dead_links(body)
         if dead:                                       # a web page whose libraries don't load shows nothing: have it fixed once
@@ -391,7 +433,7 @@ def install(ns):
                     {"role": "user", "content": f"These links are dead (404 or unreachable): {', '.join(dead)}. Replace dead library links with working CDN "
                      f"links (for three.js use the 0.160.0 import map on cdn.jsdelivr.net); drop dead images and textures and use colours "
                      f"and materials instead. Adjust the code to match.\n\n{body}"}])
-                fixed = re.sub(r"^```[\w-]*\n|\n?```\s*$", "", (r.choices[0].message.content or "").strip())
+                fixed = _unfence(r.choices[0].message.content)
                 if fixed and len(_dead_links(fixed)) < len(dead): body = fixed
             except Exception as e: print(f"[WRITE] fix failed: {type(e).__name__}")
         named = ns["_app_named"](app) or app.lower(); title = ns["_app_title"](named)
