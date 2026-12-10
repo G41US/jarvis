@@ -356,8 +356,9 @@ def install(ns):
         if RUN["busy"]: return "I'm working the screen right now. Say stop first."
         try:
             r = ns["_groq_create"](model=ns["GROQ_MODEL"], max_tokens=4000, temperature=0.3, messages=[
-                {"role": "system", "content": "Write exactly what is asked, complete and ready to use. Output only the content itself: "
-                 "no explanation, no markdown fences. Code must be complete and runnable (a web page: one self-contained HTML file)."},
+                {"role": "system", "content": f"Write exactly what is asked; it goes straight into {app}. Output only the content itself: "
+                 "no explanation, no markdown fences. A poem, letter, story, list or notes is plain text, never HTML or code. Only when he "
+                 "asks for code, a program, a website or a web page, write complete runnable code (a website: one self-contained HTML file)."},
                 {"role": "user", "content": request}])
             body = re.sub(r"^```[\w-]*\n|\n?```\s*$", "", (r.choices[0].message.content or "").strip())
         except Exception as e: print(f"[WRITE] {type(e).__name__}: {str(e)[:160]}"); return f"I couldn't write that just now ({type(e).__name__})."
