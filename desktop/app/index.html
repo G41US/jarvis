@@ -574,7 +574,17 @@ const dotFx = (() => {
     const v = f.root.localToWorld(f.mid.clone()).project(camera);
     return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight };
   }
-  window.__jvDots = { assemble, ring, glitch, think, disperse, center };
+  function sample(n) {                 // n of the face's own dots, where they are on screen (cards are made of these): [x0, y0, x1, y1, ...]
+    const f = face(); if (!f) return null;
+    const src = f.cloud.geometry.attributes.position.array, m = src.length / 3, out = new Float32Array(n * 2), v = new THREE.Vector3();
+    f.root.updateMatrixWorld();
+    for (let i = 0; i < n; i++) {
+      const j = (Math.random() * m) | 0; v.set(src[j * 3], src[j * 3 + 1], src[j * 3 + 2]).add(f.cloud.position);
+      f.root.localToWorld(v).project(camera); out[i * 2] = (v.x + 1) / 2 * innerWidth; out[i * 2 + 1] = (1 - v.y) / 2 * innerHeight;
+    }
+    return out;
+  }
+  window.__jvDots = { assemble, ring, glitch, think, disperse, center, sample };
   return { tick };
 })();
 function applyAvatarAlpha(a) {
@@ -1193,8 +1203,9 @@ function updateScanFace(S, dt, t) {
 let faceDimA = 1, faceLendA = 1;           // a card opened full size, or the wall of cards: the face steps back and dims, it never vanishes
 function avatarAlphaForScan() {
   faceDimA += ((window.__jvFaceDim ? 0.2 : 1) - faceDimA) * 0.08;
-  const lend = Math.max(0, Math.min(1, ((window.__jvLendUntil || 0) - performance.now()) / 500));   // dots out making a card: the face thins a little
-  faceLendA += ((1 - 0.45 * lend) - faceLendA) * 0.1;
+  // the face's dots become the cards: while cards are out the face is a faint ghost of itself, and it fills back in as they fly home
+  const lend = Math.max(window.__jvFaceGive || 0, Math.min(1, Math.max(0, ((window.__jvLendUntil || 0) - performance.now()) / 500)) * 0.6);
+  faceLendA += ((1 - 0.8 * lend) - faceLendA) * 0.07;
   return window.__jvFaceOff ? 0 : faceDimA * faceLendA;
 }
 window.__jvScanUpdate = null;

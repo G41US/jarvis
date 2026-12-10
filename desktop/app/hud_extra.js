@@ -54,7 +54,8 @@ document.head.appendChild(el('style', null, `
   .pc-glabel.pc-gkm i { font-style: normal; font-weight: 400; font-size: 12px; opacity: .7; margin-left: 6px; }
 
   #pc-card { position: absolute; left: 48px; top: 150px; width: min(380px, 28vw); max-height: calc(100vh - 250px); overflow: hidden; padding: 20px 22px 22px;
-    border-radius: 22px; background: linear-gradient(180deg, rgba(50, 32, 16, .66), rgba(24, 16, 8, .74)); border: 1px solid var(--glass-hi);
+    border-radius: 22px; background: linear-gradient(180deg, rgba(50, 32, 16, .66), rgba(24, 16, 8, .74)); border: 0;
+    -webkit-mask-image: radial-gradient(130% 120% at 50% 50%, #000 62%, transparent 100%); mask-image: radial-gradient(130% 120% at 50% 50%, #000 62%, transparent 100%);
     -webkit-backdrop-filter: blur(20px) saturate(140%); backdrop-filter: blur(20px) saturate(140%); box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
     opacity: 0; transform: translateX(-12px); pointer-events: none; transition: opacity .5s var(--ease), transform .6s var(--ease); }
   #pc-card.on { opacity: 1; transform: translate(var(--dx, 0px), var(--dy, 0px)); pointer-events: auto; }
@@ -695,39 +696,55 @@ const holo = (() => {
 
   // Cards are made of the face's own gold dots: they stream out of the face, settle into the card's shape (no frame, just dots),
   // and the card fades in where they landed; closing runs it backwards, the dots flying home into the face.
-  const DUST_VS = `attribute vec3 off; attribute vec2 grid; attribute float del; attribute float sz; uniform vec3 uFace; uniform mat4 uPanel;
-    uniform float uK; uniform float uA; uniform float uPx; varying float vA;
+  const DUST_VS = `attribute vec3 src; attribute vec2 grid; attribute float del; attribute float sz; attribute float edge;
+    uniform mat4 uPanel; uniform float uK; uniform float uA; uniform float uE; uniform float uT; uniform float uPx; varying float vA;
     void main() {
-      float t = clamp((uK - del * 0.35) / 0.65, 0.0, 1.0), e = t * t * (3.0 - 2.0 * t);
-      vec3 a = uFace + off, b = (uPanel * vec4(grid, 0.0, 1.0)).xyz, c = mix(a, b, 0.5) + vec3(off.x * 1.6, 0.22 + off.y * 0.8, 0.45);
-      vec3 p = mix(mix(a, c, e), mix(c, b, e), e);
+      float t = clamp((uK - del * 0.45) / 0.55, 0.0, 1.0), e = t * t * (3.0 - 2.0 * t), fly = sin(3.14159 * e);
+      vec3 b = (uPanel * vec4(grid, 0.0, 1.0)).xyz;
+      vec3 c = mix(src, b, 0.5) + vec3((sz - 0.5) * 0.5, 0.18 + del * 0.35, 0.5);
+      vec3 p = mix(mix(src, c, e), mix(c, b, e), e);
+      p += vec3(sin(uT * 7.0 + sz * 40.0), cos(uT * 6.0 + del * 30.0), 0.0) * 0.035 * fly;          // a flowing, living stream, not a straight throw
+      p += vec3(sin(uT * 1.7 + sz * 60.0), cos(uT * 1.3 + sz * 50.0), 0.0) * 0.004 * edge * (1.0 - fly);   // the edge dots hum in place
       vec4 mv = modelViewMatrix * vec4(p, 1.0);
-      vA = uA * (0.55 + 0.45 * sz) * (0.65 + 0.35 * e);
-      gl_PointSize = (1.5 + 1.7 * sz) * uPx * (4.0 / -mv.z) * (1.0 + (1.0 - e) * 0.9);
+      float twinkle = 0.6 + 0.4 * sin(uT * 3.0 + sz * 30.0);
+      vA = uA * (0.5 + 0.5 * sz) * (0.55 + 0.45 * fly + 0.4 * e) + edge * uE * twinkle * step(0.999, t);
+      gl_PointSize = (1.4 + 1.8 * sz) * uPx * (4.0 / -mv.z) * (1.0 + fly * 1.4) * (1.0 - 0.25 * edge * (1.0 - fly));
       gl_Position = projectionMatrix * mv; }`;
   const DUST_FS = `varying float vA; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; float a = smoothstep(1.0, 0.0, d) * vA; if (a < 0.02) discard;
     gl_FragColor = vec4(vec3(1.0, 0.86, 0.58) * a, a); }`;
-  const FACE_W = new THREE.Vector3(0, 0.05, 0);
-  function aimAtFace() {                         // where the face is, on the plane the cards start from (z = 0 fills the screen exactly)
-    const c = window.__jvDots && window.__jvDots.center(); if (!c || !camera) return;
-    FACE_W.set((c.x / innerWidth * 2 - 1) * camera.aspect, 1 - c.y / innerHeight * 2, 0);
+  const toWorld = (sx, sy, out) => out.set((sx / innerWidth * 2 - 1) * camera.aspect, 1 - sy / innerHeight * 2, 0);   // z = 0 fills the screen exactly
+  function fromFace(it) {                       // each card's dots start (or end) on the face's own dots
+    const a = it.dust.geometry.attributes.src, n = a.count, pts = window.__jvDots && window.__jvDots.sample(n), v = new THREE.Vector3();
+    const c = window.__jvDots && window.__jvDots.center();
+    for (let i = 0; i < n; i++) {
+      if (pts) toWorld(pts[i * 2], pts[i * 2 + 1], v); else if (c) toWorld(c.x + (Math.random() - 0.5) * 140, c.y + (Math.random() - 0.5) * 190, v); else v.set(0, 0.05, 0);
+      a.setXYZ(i, v.x, v.y, (Math.random() - 0.5) * 0.08);
+    }
+    a.needsUpdate = true;
   }
   function makeDust(w, h) {
-    const n = Math.round(Math.min(1500, Math.max(700, w * h * 5200))), cols = Math.max(8, Math.round(Math.sqrt(n * w / h))), rows = Math.ceil(n / cols);
-    const off = new Float32Array(n * 3), grid = new Float32Array(n * 2), del = new Float32Array(n), sz = new Float32Array(n);
+    // most dots fill the card and fade once it's there; a third line its edges and stay, holding it together (the card has no frame)
+    const n = Math.round(Math.min(2600, Math.max(1300, w * h * 9000))), ne = Math.round(n * 0.32), ni = n - ne;
+    const cols = Math.max(8, Math.round(Math.sqrt(ni * w / h))), rows = Math.ceil(ni / cols), per = 2 * (w + h);
+    const src = new Float32Array(n * 3), grid = new Float32Array(n * 2), del = new Float32Array(n), sz = new Float32Array(n), edge = new Float32Array(n);
     for (let i = 0; i < n; i++) {
-      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random());
-      off[i * 3] = Math.cos(a) * r * 0.24; off[i * 3 + 1] = Math.sin(a) * r * 0.32; off[i * 3 + 2] = (Math.random() - 0.5) * 0.12;
-      const cx = i % cols, cy = Math.floor(i / cols);
-      grid[i * 2] = ((cx + 0.5 + (Math.random() - 0.5) * 0.5) / cols - 0.5) * w; grid[i * 2 + 1] = ((cy + 0.5 + (Math.random() - 0.5) * 0.5) / rows - 0.5) * h;
-      del[i] = Math.random() * 0.6 + (0.5 - grid[i * 2 + 1] / h) * 0.4;     // the bottom of the card fills first, the top last
+      let gx, gy;
+      if (i < ni) { const cx = i % cols, cy = Math.floor(i / cols); gx = ((cx + 0.5 + (Math.random() - 0.5) * 0.6) / cols - 0.5) * w; gy = ((cy + 0.5 + (Math.random() - 0.5) * 0.6) / rows - 0.5) * h; }
+      else {
+        edge[i] = 1; let d = Math.random() * per; const j = (Math.random() - 0.3) * 0.012;              // round the perimeter, a little ragged
+        if (d < w) { gx = d - w / 2; gy = h / 2 + j; } else if ((d -= w) < h) { gx = w / 2 + j; gy = h / 2 - d; }
+        else if ((d -= h) < w) { gx = w / 2 - d; gy = -h / 2 - j; } else { d -= w; gx = -w / 2 - j; gy = -h / 2 + d; }
+      }
+      grid[i * 2] = gx; grid[i * 2 + 1] = gy;
+      del[i] = Math.min(1, Math.random() * 0.75 + (0.5 - gy / h) * 0.25);      // a stream over time, the bottom of the card filling first
       sz[i] = Math.random();
     }
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('off', new THREE.BufferAttribute(off, 3));
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('src', new THREE.BufferAttribute(src, 3));
     g.setAttribute('grid', new THREE.BufferAttribute(grid, 2)); g.setAttribute('del', new THREE.BufferAttribute(del, 1)); g.setAttribute('sz', new THREE.BufferAttribute(sz, 1));
+    g.setAttribute('edge', new THREE.BufferAttribute(edge, 1));
     const p = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: DUST_VS, fragmentShader: DUST_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      uniforms: { uFace: { value: FACE_W }, uPanel: { value: new THREE.Matrix4() }, uK: { value: 0 }, uA: { value: 0 }, uPx: { value: renderer.getPixelRatio() } } }));
+      uniforms: { uPanel: { value: new THREE.Matrix4() }, uK: { value: 0 }, uA: { value: 0 }, uE: { value: 0 }, uT: { value: 0 }, uPx: { value: renderer.getPixelRatio() } } }));
     p.frustumCulled = false; p.renderOrder = 400; scene.add(p); return p;
   }
 
@@ -814,23 +831,19 @@ const holo = (() => {
     c.width = Math.round(W * RES); c.height = Math.round(H * RES); const x = c.getContext('2d'), pad = 14, L = pad + 30;
     x.setTransform(RES, 0, 0, RES, 0, 0); x.clearRect(0, 0, W, H);
     const fit = (t, w) => { t = String(t || ''); if (x.measureText(t).width <= w) return t; while (t.length > 1 && x.measureText(t + '…').width > w) t = t.slice(0, -1); return t.trimEnd() + '…'; };
-    // holographic glass: see-through amber, a faint dot grid, light from the top edge, a thin outline and bright corner brackets
-    const tone = it.data.tone === 'warn' ? '255,154,61' : '245,201,122', R = W - pad, B = H - pad, cb = 30;
-    const grd = x.createLinearGradient(0, pad, 0, B); grd.addColorStop(0, 'rgba(40,26,10,.74)'); grd.addColorStop(1, 'rgba(10,7,3,.84)');
-    x.beginPath(); x.roundRect(pad, pad, W - pad * 2, H - pad * 2, 10); x.fillStyle = grd; x.fill();
-    x.save(); x.clip();
-    x.fillStyle = `rgba(${tone},.08)`; for (let gy = pad + 10; gy < B; gy += 16) for (let gx = pad + 10; gx < R; gx += 16) x.fillRect(gx, gy, 1.6, 1.6);
-    const topLight = x.createRadialGradient(W / 2, pad, 0, W / 2, pad, W * 0.7); topLight.addColorStop(0, `rgba(${tone},.16)`); topLight.addColorStop(1, "rgba(0,0,0,0)");
-    x.fillStyle = topLight; x.fillRect(0, 0, W, H); x.restore();
-    x.lineWidth = 1.5; x.strokeStyle = `rgba(${tone},.32)`; x.stroke();
-    x.lineWidth = 4; x.lineCap = 'round'; x.strokeStyle = `rgba(${tone},.95)`; x.beginPath();
-    x.moveTo(pad, pad + cb); x.lineTo(pad, pad); x.lineTo(pad + cb, pad);   x.moveTo(R - cb, pad); x.lineTo(R, pad); x.lineTo(R, pad + cb);
-    x.moveTo(R, B - cb); x.lineTo(R, B); x.lineTo(R - cb, B);               x.moveTo(pad + cb, B); x.lineTo(pad, B); x.lineTo(pad, B - cb);
-    x.stroke(); x.lineCap = 'butt';
-    x.fillStyle = `rgba(${tone},.6)`; for (let tx = pad + cb + 16, k = 0; tx < R - cb - 16; tx += 12, k++) x.fillRect(tx, pad - 1.5, k % 5 ? 2 : 7, 3);   // instrument ticks
-    x.fillStyle = `rgba(${tone},.22)`; for (let ty = pad + cb + 12; ty < B - cb - 12; ty += 9) x.fillRect(pad + 7, ty, 3, 5);              // a segmented rail down the left edge
-    x.font = "500 11px 'JetBrains Mono', monospace"; x.fillStyle = `rgba(${tone},.45)`; x.textAlign = 'right';
-    x.fillText(`JRV // ${String(it.i + 1).padStart(2, '0')} // ${new Date().toTimeString().slice(0, 5)}`, R - cb - 8, B - 9); x.textAlign = 'left';
+    // borderless glass: see-through amber that fades out toward its edges (the dots along the edge hold the card together), a faint dot grid, light from the top
+    const tone = it.data.tone === 'warn' ? '255,154,61' : '245,201,122', R = W - pad, B = H - pad;
+    const grd = x.createLinearGradient(0, pad, 0, B); grd.addColorStop(0, 'rgba(40,26,10,.70)'); grd.addColorStop(1, 'rgba(10,7,3,.80)');
+    x.fillStyle = grd; x.fillRect(0, 0, W, H);
+    x.fillStyle = `rgba(${tone},.07)`; for (let gy = pad + 10; gy < B; gy += 16) for (let gx = pad + 10; gx < R; gx += 16) x.fillRect(gx, gy, 1.6, 1.6);
+    const topLight = x.createRadialGradient(W / 2, 0, 0, W / 2, 0, W * 0.7); topLight.addColorStop(0, `rgba(${tone},.14)`); topLight.addColorStop(1, "rgba(0,0,0,0)");
+    x.fillStyle = topLight; x.fillRect(0, 0, W, H);
+    x.globalCompositeOperation = 'destination-in';                       // feather all four edges
+    const fx = x.createLinearGradient(0, 0, W, 0); fx.addColorStop(0, 'rgba(0,0,0,0)'); fx.addColorStop(0.07, '#000'); fx.addColorStop(0.93, '#000'); fx.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = fx; x.fillRect(0, 0, W, H);
+    const fy = x.createLinearGradient(0, 0, 0, H); fy.addColorStop(0, 'rgba(0,0,0,0)'); fy.addColorStop(0.07, '#000'); fy.addColorStop(0.93, '#000'); fy.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = fy; x.fillRect(0, 0, W, H);
+    x.globalCompositeOperation = 'source-over';
     const small = (t, y, col = '#d9b46e') => { x.font = "600 17px Saira, system-ui, sans-serif"; x.fillStyle = col; x.fillText(fit(String(t || '').toUpperCase(), W - L - 90), L, y); };
     if (k === 'video') {        // a live station: its picture (the player sits over it when it's in front), the name, LIVE
       x.save(); x.beginPath(); x.roundRect(VID.x, VID.y, VID.w, VID.h, 16); x.clip(); x.fillStyle = '#000'; x.fillRect(VID.x, VID.y, VID.w, VID.h);
@@ -945,7 +958,7 @@ const holo = (() => {
     it.mesh.add(it.glow); it.glow.position.z = -0.002;
     it.streak = new THREE.Line(new THREE.BufferGeometry().setFromPoints([ORB.clone(), ORB.clone()]), new THREE.LineBasicMaterial({ color: 0xffd38a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
     scene.add(it.streak);
-    it.dust = makeDust(w, h);
+    it.dust = makeDust(w, h); fromFace(it);
     it.pos = ORB.clone(); it.scale = 0.01; it.op = 1; it.ry = 0; it.lift = 0;
     if (data.image) { it.pic = new Image(); it.pic.onload = () => paint(it); it.pic.src = '/holo/img?u=' + encodeURIComponent(data.image); }
     return it;
@@ -960,7 +973,7 @@ const holo = (() => {
       room.forEach((d, k) => items.push(makeItem(d, items.length, now + 120 + k * 95)));
       wave.userData.t0 = now + 100; lastTouch = now; return;
     }
-    aimAtFace();
+    window.__jvFaceGive = 1;                                              // the face gives its dots to the cards
     clear(true); focused = -1; hovered = -1; ring = ringT = 0; spinV = 0; coasting = false; closingAt = 0; layout = 'arc'; arcStart = 0; focusScale = 1.5; turnId = msg.turn;
     launchAt = now + 450; wave.userData.fired = false;
     items = list.map((d, i) => makeItem(d, i, launchAt + i * 95));
@@ -984,13 +997,12 @@ const holo = (() => {
     if (instant) { items.forEach(dispose); items = []; return; }
     if (closingAt) return;
     const now = performance.now(); closingAt = now; focused = -1;
-    aimAtFace();
-    items.forEach((it, k) => { it.leaving = now + k * 55; it.from = it.pos.clone(); it.fromScale = it.scale; it.held = null; });
-    window.__jvLendUntil = now + 500;                                  // the face is a little thin until its dots come home
-    setTimeout(() => window.__jvDots && window.__jvDots.ring(0xffe2a0, 0, 0.45, 0.85), 1050);
+    items.forEach((it, k) => { it.leaving = now + k * 55; it.from = it.pos.clone(); it.fromScale = it.scale; it.held = null; fromFace(it); });
+    setTimeout(() => { window.__jvFaceGive = 0; }, 650);                 // the face fills back in as its dots land on it
     setTimeout(() => { if (closingAt === now) { clear(true); closingAt = 0; wave.userData.t0 = performance.now(); activate(false); } }, 1250 + items.length * 55);
   }
   function activate(on) {
+    if (!on) window.__jvFaceGive = 0;
     window.__jvHoloActive = on || head.on;
     document.body.classList.toggle('pc-holo-on', on);
     canvas.classList.toggle('live', on);
@@ -1113,7 +1125,8 @@ const holo = (() => {
     const showOrb = (items.length > 0 || wave.userData.t0) && !(window.__jvGlobe && window.__jvGlobe.on) && !(layout === 'arc' && !hidesFace() && now > launchAt + 1300 && !wave.userData.t0);
     window.__jvFaceDim = hidesFace();
     document.body.classList.toggle('pc-holo-cover', hidesFace());
-    orb.visible = showOrb;
+    orb.visible = false;                         // cards come out of the face itself now: no ball, no ring
+    wave.visible = false;
     const u = orb.material.uniforms, charge = items.length && now < launchAt ? 1 - (launchAt - now) / 450 : 0;
     u.uCharge.value += ((charge > 0 ? easeOut(charge) : 0) - u.uCharge.value) * damp(charge > 0 ? 30 : 8, dt);
     if (items.length && now >= launchAt && !wave.userData.fired) { wave.userData.fired = true; wave.userData.t0 = now; }
@@ -1145,6 +1158,7 @@ const holo = (() => {
       else if (focused >= 0) { op *= 0.35; }
       else if (hovered === i) { sc *= 1.08; glow = 0.8; }
       if (it.thrown) {                                             // tossed: carries on in the throw's direction, tumbling, and fades out
+        it.dust.material.uniforms.uE.value = 0;
         const th2 = it.thrown, age = (now - th2.t0) / 1000;
         it.pos.addScaledVector(th2.v, dt); th2.v.multiplyScalar(Math.exp(-dt * 0.6)); it.ry += th2.spin * dt; it.op = Math.max(0, 1 - age * 1.6);
         m.position.copy(it.pos); m.rotation.set(0, it.ry, th2.spin * age * 0.15); mat.uOpacity.value = it.op; it.glow.material.opacity = it.op * 0.5;
@@ -1152,27 +1166,29 @@ const holo = (() => {
         if (it.op <= 0) removeItem(it); continue;
       }
       if (it.leaving) {
-        const a = clamp01((now - it.leaving) / 1100), du = it.dust.material.uniforms;
+        const a = clamp01((now - it.leaving) / 1200), du = it.dust.material.uniforms;
         m.position.copy(it.from); m.scale.setScalar(it.fromScale); m.rotation.y = it.ry;
         mat.uReveal.value = 1; mat.uOpacity.value = it.op * (1 - clamp01(a / 0.3)); it.glow.material.opacity = (1 - clamp01(a / 0.3)) * 0.4; it.streak.material.opacity = 0;
         m.updateMatrixWorld(true); du.uPanel.value.copy(m.matrixWorld);
+        du.uT.value = t; du.uE.value = 0;
         du.uK.value = 1 - easeOut(clamp01((a - 0.12) / 0.88)); du.uA.value = clamp01(a / 0.12) * (1 - clamp01((a - 0.85) / 0.15));
         m.renderOrder = 10 + Math.round((m.position.z + 3) * 100); continue;
       }
       if (now < it.born) { m.visible = false; continue; }
       m.visible = true;
       if (it.held) { _p.copy(it.held); sc = 1.25; op = 1; ry = 0; glow = 1; }
-      const a = clamp01((now - it.born) / 1500), du = it.dust.material.uniforms;
+      const a = clamp01((now - it.born) / 1700), du = it.dust.material.uniforms;
       if (a < 1 && !it.held) {
         if (!it.lent) { it.lent = true; window.__jvLendUntil = performance.now() + 900; }      // the dots leave the face for a moment
         it.pos.copy(_p); it.scale = sc; it.ry = ry; it.op = op;
         m.scale.setScalar(sc); m.position.copy(_p); m.rotation.set(0, ry, 0); m.updateMatrixWorld(true); du.uPanel.value.copy(m.matrixWorld);
-        du.uK.value = clamp01(a / 0.62); du.uA.value = (op > 0.02 ? 1 : 0) * (1 - clamp01((a - 0.72) / 0.28));
-        const show = clamp01((a - 0.55) / 0.4);
+        du.uT.value = t; du.uK.value = clamp01(a / 0.75); du.uA.value = (op > 0.02 ? 1 : 0) * (1 - clamp01((a - 0.8) / 0.2)); du.uE.value = op > 0.02 ? 1 : 0;
+        const show = clamp01((a - 0.62) / 0.36);
         mat.uReveal.value = show; it.op = op * show; it.streak.material.opacity = 0;
         it.glow.material.opacity = 0.3 * Math.sin(Math.PI * show);
       } else {
-        if (du.uA.value) du.uA.value = 0;
+        du.uA.value = 0; du.uK.value = 1; du.uT.value = t; m.updateMatrixWorld(true); du.uPanel.value.copy(m.matrixWorld);     // the edge dots stay with the card
+        du.uE.value += (Math.min(1, it.op * 1.2) - du.uE.value) * damp(8, dt);
         const k = damp(it.held ? 16 : 7, dt);
         it.pos.lerp(_p, k); it.scale += (sc - it.scale) * k; it.ry += (ry - it.ry) * k; it.op += (op - it.op) * damp(6, dt);
         it.lift += ((hovered === i && focused < 0 && !it.held ? 0.06 : 0) - it.lift) * k;

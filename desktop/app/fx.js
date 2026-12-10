@@ -32,7 +32,8 @@ document.head.appendChild(el('style', null, `
   /* ---------- mission board and cards (right column) ---------- */
   #fx-col { position: fixed; right: 40px; top: 170px; width: min(360px, 30vw); display: flex; flex-direction: column; gap: 14px; max-height: calc(100vh - 290px); }
   .fx-card { position: relative; flex-shrink: 0; pointer-events: auto; border-radius: 20px; padding: 16px 18px 16px; overflow: hidden;
-    background: linear-gradient(180deg, rgba(50, 32, 16, .70), rgba(20, 13, 6, .80)); border: 1px solid rgba(255, 214, 150, .18);
+    background: linear-gradient(180deg, rgba(50, 32, 16, .70), rgba(20, 13, 6, .80)); border: 0;
+    -webkit-mask-image: radial-gradient(130% 125% at 50% 50%, #000 62%, transparent 100%); mask-image: radial-gradient(130% 125% at 50% 50%, #000 62%, transparent 100%);
     -webkit-backdrop-filter: blur(18px) saturate(140%); backdrop-filter: blur(18px) saturate(140%);
     box-shadow: 0 22px 60px rgba(0, 0, 0, .5), 0 0 0 1px rgba(245, 201, 122, .04) inset; color: #fff6e8; }
   .fx-card::after { content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
@@ -169,7 +170,7 @@ function boxOf(node) {                    // where the card sits, its own fly-in
 function form(node, back = false, done) {
   const from = dots()?.center(), box = boxOf(node);
   if (calm || !from || !box.width) { done?.(); return; }
-  const n = Math.round(Math.min(900, Math.max(260, box.width * box.height / 190))), cols = Math.max(6, Math.round(Math.sqrt(n * box.width / box.height))), rows = Math.ceil(n / cols);
+  const n = Math.round(Math.min(1600, Math.max(500, box.width * box.height / 110))), fp = dots()?.sample?.(n), cols = Math.max(6, Math.round(Math.sqrt(n * box.width / box.height))), rows = Math.ceil(n / cols);
   const t0 = performance.now(), TRAVEL = back ? 620 : 700;
   window.__jvLendUntil = t0 + (back ? 400 : 900);
   node.style.transition = 'opacity .38s ease, filter .38s ease, transform .5s ease';
@@ -178,7 +179,8 @@ function form(node, back = false, done) {
   for (let i = 0; i < n; i++) {
     const cx = i % cols, cy = Math.floor(i / cols);
     const gx = box.left + (cx + 0.5 + (Math.random() - 0.5) * 0.6) / cols * box.width, gy = box.top + (cy + 0.5 + (Math.random() - 0.5) * 0.6) / rows * box.height;
-    const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()), fx = from.x + Math.cos(a) * r * 70, fy = from.y + Math.sin(a) * r * 95;
+    let fx, fy;
+    if (fp) { fx = fp[i * 2]; fy = fp[i * 2 + 1]; } else { const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()); fx = from.x + Math.cos(a) * r * 70; fy = from.y + Math.sin(a) * r * 95; }
     const mx = (fx + gx) / 2 + (Math.random() - 0.5) * 160, my = Math.min(fy, gy) - 40 - Math.random() * 120;     // arc up and over
     const lag = Math.random() * 180 + (back ? (cy / rows) * 120 : (1 - cy / rows) * 160);
     flying.push(back
