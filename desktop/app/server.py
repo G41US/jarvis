@@ -4227,6 +4227,8 @@ _Q_OPEN_TYPE = re.compile(r"^(?:open|launch)(?: up)?(?: the| my)? (.+?)(?: app)?
 _Q_TYPE_IN = re.compile(r"^type(?: in| out)? (.+?) (?:in|into|on) (?:the |my |a )?(?:new )?(.+?)(?: app)?$", re.I)
 _Q_WRITE = re.compile(r"\b(?:write|create|make|code|build|draft|generate|give me)\b", re.I)
 _Q_WRITE_APP = re.compile(r"\b(?:in|into|on|inside|open|launch)(?: up)? (?:the |my |a )?(?:new )?([a-z+]+(?: [a-z+]+){0,2})", re.I)
+_Q_CODE_ASK = re.compile(r"\b(?:write|create|make|build|generate|draft|give me|code (?:me|up))\b.*\b(?:code|program|script|website|web ?site|web ?page|landing page|html|python|javascript|game)\b", re.I)
+_Q_ASKING = re.compile(r"^(?:how|what|why|when|where|which|who|is|are|does|do|should|can i)\b", re.I)   # "how do I make a website" is a question, not a job
 _WRITING_APPS = {"notepad", "vscode", "vs code", "visual studio code", "visual studio"}      # apps you write into; "make it louder on Spotify" is not a writing job
 _Q_CONTENT = re.compile(r"\b(code|website|web ?page|letter|essay|story|poem|email|program|script|list|about|concerning|for a|for an|article|report)\b", re.I)
 _Q_TYPE = re.compile(r"^type(?! of\b)(?: in| out)? (.+)$", re.I)
@@ -4267,6 +4269,8 @@ def _quick_reply(text):
                     print(f"[WRITE] {said}"); _broadcast_ws("proactive:" + said)
                 threading.Thread(target=job, daemon=True).start()
                 return f"On it. I'll write that and put it in {_app_title(app)}."
+        if _Q_CODE_ASK.search(t) and not _Q_ASKING.match(t):   # code with no app named: VS Code
+            return _quick_reply(f"{t} in VS Code")
     if len(t) > 90: return None
     if _Q_TIME.match(t): return time.strftime("It's %I:%M %p.").replace(" 0", " ").replace("It's 0", "It's ")
     if _Q_DATE.match(t): return time.strftime("It's %A, %B ") + str(int(time.strftime("%d"))) + "."

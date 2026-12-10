@@ -50,6 +50,10 @@ class QuickTests(unittest.TestCase):
         for said in ["I wanted to open Visual Studio Code and then write a code there for 3D website.",   # both heard on his PC
                      "Open VS Code and put a code for a 3D website for education there."]:
             self.assertEqual(q(said), "On it. I'll write that and put it in Visual Studio Code.", said)
+        for said in ["Write me code for a 3D website about education", "build a website for my church", "make a snake game in python"]:
+            self.assertEqual(q(said), "On it. I'll write that and put it in Visual Studio Code.", said)   # no app named: VS Code
+        for said in ["how do I make a website", "what's the code for my wifi", "write me a poem about rain"]:
+            self.assertNotEqual(q(said), "On it. I'll write that and put it in Visual Studio Code.", said)
 
     def test_time_and_date_need_no_tool(self):
         q, ran = load()
