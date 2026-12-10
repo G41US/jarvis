@@ -78,11 +78,12 @@ def _dead_links(body):
     urls = set(re.findall(r"""(?:src|href)\s*=\s*["'](https?://[^"']+\.(?:js|mjs|css)(?:\?[^"']*)?)["']""", body, re.I))
     urls |= set(re.findall(r"""["'](https?://[^"'\s]+\.m?js)["']""", "".join(re.findall(r"<script[^>]*importmap[^>]*>(.*?)</script>", body, re.S | re.I))))
     urls |= set(re.findall(r"""\bfrom\s+["'](https?://[^"']+)["']""", body))
+    urls |= set(re.findall(r"""["'](https?://[^"'\s]+\.(?:jpe?g|png|webp|gif|glb|gltf|hdr|mp3|woff2?)(?:\?[^"']*)?)["']""", body, re.I))
     def bad(u):
         import requests
         try: return requests.get(u, timeout=8, stream=True).status_code >= 400
         except Exception: return True
-    return sorted(u for u in urls if bad(u))[:10]
+    return sorted(u for u in urls if bad(u))[:20]
 
 def _save_writing(body, request):
     """Save what Jarvis wrote under Documents/Jarvis, named after the request, with an extension that fits the content."""
@@ -374,7 +375,9 @@ def install(ns):
                  "For 3D use three.js exactly like this, nothing older: <script type=\"importmap\">{\"imports\":{\"three\":"
                  "\"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js\",\"three/addons/\":"
                  "\"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/\"}}</script> then <script type=\"module\"> import * as THREE "
-                 "from 'three'; import { OrbitControls } from 'three/addons/controls/OrbitControls.js';"},
+                 "from 'three'; import { OrbitControls } from 'three/addons/controls/OrbitControls.js'; "
+                 "Use no outside images, textures, 3D models or fonts (made-up URLs don't load): colours, emissive or standard materials, "
+                 "lights and shapes built in code only, bright enough to see on a dark background."},
                 {"role": "user", "content": request}])
             body = re.sub(r"^```[\w-]*\n|\n?```\s*$", "", (r.choices[0].message.content or "").strip())
         except Exception as e: print(f"[WRITE] {type(e).__name__}: {str(e)[:160]}"); return f"I couldn't write that just now ({type(e).__name__})."
@@ -385,8 +388,9 @@ def install(ns):
             try:
                 r = ns["_groq_create"](model=ns["GROQ_MODEL"], max_tokens=4000, temperature=0.2, messages=[
                     {"role": "system", "content": "Fix this file so every link loads. Output only the whole fixed file, no fences, no explanation."},
-                    {"role": "user", "content": f"These links are dead (404 or unreachable): {', '.join(dead)}. Replace them with working CDN "
-                     f"links (for three.js use the 0.160.0 import map on cdn.jsdelivr.net) and adjust the code to match.\n\n{body}"}])
+                    {"role": "user", "content": f"These links are dead (404 or unreachable): {', '.join(dead)}. Replace dead library links with working CDN "
+                     f"links (for three.js use the 0.160.0 import map on cdn.jsdelivr.net); drop dead images and textures and use colours "
+                     f"and materials instead. Adjust the code to match.\n\n{body}"}])
                 fixed = re.sub(r"^```[\w-]*\n|\n?```\s*$", "", (r.choices[0].message.content or "").strip())
                 if fixed and len(_dead_links(fixed)) < len(dead): body = fixed
             except Exception as e: print(f"[WRITE] fix failed: {type(e).__name__}")

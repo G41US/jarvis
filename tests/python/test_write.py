@@ -24,13 +24,15 @@ class WriteTests(unittest.TestCase):
         ns = {"os": os, "re": re}
         exec(SRC[SRC.index("def _dead_links"):SRC.index("def _save_writing")], ns)
         fake = types.ModuleType("requests")
-        fake.get = lambda u, **kw: types.SimpleNamespace(status_code=404 if "r152" in u or "examples/js/" in u else 200)
+        fake.get = lambda u, **kw: types.SimpleNamespace(status_code=404 if "r152" in u or "examples/js/" in u or "planets" in u else 200)
         real = sys.modules.get("requests"); sys.modules["requests"] = fake
         try:
             page = ('<!DOCTYPE html><html><script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r152/three.min.js"></script>'
                     '<script src="https://cdn.jsdelivr.net/npm/three@0.152.0/examples/js/controls/OrbitControls.js"></script>'
                     '<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>')
             self.assertEqual(len(ns["_dead_links"](page)), 2)
+            self.assertEqual(ns["_dead_links"](page + "load('https://threejs.org/examples/textures/planets/sun.jpg')")[-1],
+                             "https://threejs.org/examples/textures/planets/sun.jpg")
             self.assertEqual(ns["_dead_links"]("a poem about rain"), [])
         finally:
             if real: sys.modules["requests"] = real
