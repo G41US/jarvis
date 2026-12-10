@@ -72,6 +72,18 @@ def _focus(title, wait=6.0):
         time.sleep(0.3)
     return False
 
+def _dead_links(body):
+    """The script, style and import-map URLs in a web page that don't load (a dead CDN link leaves the page blank)."""
+    if "<html" not in body[:2000].lower() and "<!doctype" not in body[:200].lower(): return []
+    urls = set(re.findall(r"""(?:src|href)\s*=\s*["'](https?://[^"']+\.(?:js|mjs|css)(?:\?[^"']*)?)["']""", body, re.I))
+    urls |= set(re.findall(r"""["'](https?://[^"'\s]+\.m?js)["']""", "".join(re.findall(r"<script[^>]*importmap[^>]*>(.*?)</script>", body, re.S | re.I))))
+    urls |= set(re.findall(r"""\bfrom\s+["'](https?://[^"']+)["']""", body))
+    def bad(u):
+        import requests
+        try: return requests.get(u, timeout=8, stream=True).status_code >= 400
+        except Exception: return True
+    return sorted(u for u in urls if bad(u))[:10]
+
 def _save_writing(body, request):
     """Save what Jarvis wrote under Documents/Jarvis, named after the request, with an extension that fits the content."""
     low = body.lstrip()[:400].lower()
@@ -358,11 +370,26 @@ def install(ns):
             r = ns["_groq_create"](model=ns["GROQ_MODEL"], max_tokens=4000, temperature=0.3, messages=[
                 {"role": "system", "content": f"Write exactly what is asked; it goes straight into {app}. Output only the content itself: "
                  "no explanation, no markdown fences. A poem, letter, story, list or notes is plain text, never HTML or code. Only when he "
-                 "asks for code, a program, a website or a web page, write complete runnable code (a website: one self-contained HTML file)."},
+                 "asks for code, a program, a website or a web page, write complete runnable code (a website: one self-contained HTML file). "
+                 "For 3D use three.js exactly like this, nothing older: <script type=\"importmap\">{\"imports\":{\"three\":"
+                 "\"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js\",\"three/addons/\":"
+                 "\"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/\"}}</script> then <script type=\"module\"> import * as THREE "
+                 "from 'three'; import { OrbitControls } from 'three/addons/controls/OrbitControls.js';"},
                 {"role": "user", "content": request}])
             body = re.sub(r"^```[\w-]*\n|\n?```\s*$", "", (r.choices[0].message.content or "").strip())
         except Exception as e: print(f"[WRITE] {type(e).__name__}: {str(e)[:160]}"); return f"I couldn't write that just now ({type(e).__name__})."
         if not body: return "I couldn't write that just now."
+        dead = _dead_links(body)
+        if dead:                                       # a web page whose libraries don't load shows nothing: have it fixed once
+            print(f"[WRITE] dead links, fixing: {dead}")
+            try:
+                r = ns["_groq_create"](model=ns["GROQ_MODEL"], max_tokens=4000, temperature=0.2, messages=[
+                    {"role": "system", "content": "Fix this file so every link loads. Output only the whole fixed file, no fences, no explanation."},
+                    {"role": "user", "content": f"These links are dead (404 or unreachable): {', '.join(dead)}. Replace them with working CDN "
+                     f"links (for three.js use the 0.160.0 import map on cdn.jsdelivr.net) and adjust the code to match.\n\n{body}"}])
+                fixed = re.sub(r"^```[\w-]*\n|\n?```\s*$", "", (r.choices[0].message.content or "").strip())
+                if fixed and len(_dead_links(fixed)) < len(dead): body = fixed
+            except Exception as e: print(f"[WRITE] fix failed: {type(e).__name__}")
         named = ns["_app_named"](app) or app.lower(); title = ns["_app_title"](named)
         path = _save_writing(body, request)
         print(f"[WRITE] {len(body.splitlines())} lines saved to {path}; opening it in {title}")
