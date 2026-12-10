@@ -335,8 +335,9 @@ def install(ns):
                  "no explanation, no markdown fences. Code must be complete and runnable (a web page: one self-contained HTML file)."},
                 {"role": "user", "content": request}])
             body = re.sub(r"^```[\w-]*\n|\n?```\s*$", "", (r.choices[0].message.content or "").strip())
-        except Exception as e: return f"I couldn't write that just now ({type(e).__name__})."
+        except Exception as e: print(f"[WRITE] {type(e).__name__}: {str(e)[:160]}"); return f"I couldn't write that just now ({type(e).__name__})."
         if not body: return "I couldn't write that just now."
+        print(f"[WRITE] {len(body.splitlines())} lines ready; opening {app}")
         opened = str(ns["_exec_tool"]("open_app", json.dumps({"name": app})))
         title = ns["_app_title"](ns["_app_named"](app) or app.lower())
         if not _focus(title, wait=12): return f"{opened} But I couldn't bring it to the front to write in it."

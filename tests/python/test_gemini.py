@@ -44,6 +44,19 @@ class GeminiTests(unittest.TestCase):
         with self.assertRaises(RuntimeError): ns["_gemini_create"](messages=[])
         self.assertFalse(ns["_gemini_ok"]())
 
+    def test_slow_main_model_hands_over_to_lite_and_stays_there(self):
+        ns, _ = load(None)
+        tried = []
+        class Slow(Exception): pass
+        def post(url, json=None, **kw):
+            tried.append(json["model"])
+            if json["model"] == "gemini-flash-latest": raise Slow()
+            return FakeResp(200, {"choices": [{"message": {"content": "OK"}}]})
+        sys.modules["requests"].post, sys.modules["requests"].RequestException = post, Slow
+        self.assertEqual(ns["_gemini_create"](messages=[]).choices[0].message.content, "OK")
+        ns["_gemini_create"](messages=[])
+        self.assertEqual(tried, ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-flash-lite-latest"])
+
 
 if __name__ == "__main__":
     unittest.main()

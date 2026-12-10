@@ -47,6 +47,9 @@ class QuickTests(unittest.TestCase):
         self.assertEqual(q(said), "On it. I'll write that and put it in Visual Studio Code.")
         time.sleep(0.2)
         self.assertEqual(ran, [("write_into_app", {"app": "vs code", "request": said})])
+        for said in ["I wanted to open Visual Studio Code and then write a code there for 3D website.",   # both heard on his PC
+                     "Open VS Code and put a code for a 3D website for education there."]:
+            self.assertEqual(q(said), "On it. I'll write that and put it in Visual Studio Code.", said)
 
     def test_time_and_date_need_no_tool(self):
         q, ran = load()

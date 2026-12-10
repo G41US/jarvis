@@ -768,6 +768,7 @@ def _rate_limit_wait(e):
 GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
 _GEMINI_REST = {"until": 0.0}
+_GEMINI_BUSY = {}   # model -> time it may be tried again after a 503 or a timeout
 def _gemini_ok(): return bool(GEMINI_KEY) and time.time() >= _GEMINI_REST["until"]
 
 def _gemini_create(**kw):
@@ -777,11 +778,17 @@ def _gemini_create(**kw):
     from types import SimpleNamespace as NS
     body = {k: kw[k] for k in ("messages", "tools", "tool_choice", "temperature", "max_tokens") if kw.get(k) is not None}
     body["reasoning_effort"] = "low"   # Gemini thinks at length by default; low keeps replies quick
-    for model in dict.fromkeys((GEMINI_MODEL, "gemini-flash-lite-latest")):   # the lite model when the main one is busy (503) or gone (404)
-        body["model"] = model
-        r = requests.post("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", json=body, timeout=90,
-                          headers={"Authorization": f"Bearer {GEMINI_KEY}"})
-        if r.status_code not in (404, 503): break
+    models = [m for m in dict.fromkeys((GEMINI_MODEL, "gemini-flash-lite-latest")) if time.time() >= _GEMINI_BUSY.get(m, 0)] or ["gemini-flash-lite-latest"]
+    for i, model in enumerate(models):          # the lite model when the main one is busy (503), slow (timeout) or gone (404)
+        body["model"] = model; last = i == len(models) - 1
+        try:
+            r = requests.post("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", json=body, timeout=90 if last else 40,
+                              headers={"Authorization": f"Bearer {GEMINI_KEY}"})
+        except requests.RequestException:
+            if last: raise
+            _GEMINI_BUSY[model] = time.time() + 300; print(f"[GEMINI] {model} too slow; using the lite model for 5 minutes"); continue
+        if r.status_code not in (404, 503) or last: break
+        _GEMINI_BUSY[model] = time.time() + 300; print(f"[GEMINI] {model} busy ({r.status_code}); using the lite model for 5 minutes")
     if r.status_code == 429: _GEMINI_REST["until"] = time.time() + 60
     if r.status_code >= 400: raise RuntimeError(f"Gemini {r.status_code}: {r.text[:200]}")
     msg = r.json()["choices"][0]["message"]
@@ -1919,7 +1926,7 @@ def _calculate(expression: str):
     except Exception: return "I couldn't evaluate that."
     return str(int(r)) if isinstance(r, float) and r.is_integer() and abs(r) < 1e15 else str(round(r, 10) if isinstance(r, float) else r)
 
-_APP_ALIASES = {"microsoft edge":"msedge","edge":"msedge","google chrome":"chrome","chrome":"chrome","firefox":"firefox","notepad":"notepad","calculator":"calc","calc":"calc","explorer":"explorer","file explorer":"explorer","vscode":"code","vs code":"code","cmd":"cmd","powershell":"powershell","paint":"mspaint","spotify":"spotify","discord":"discord","steam":"steam","task manager":"taskmgr"}
+_APP_ALIASES = {"microsoft edge":"msedge","edge":"msedge","google chrome":"chrome","chrome":"chrome","firefox":"firefox","notepad":"notepad","calculator":"calc","calc":"calc","explorer":"explorer","file explorer":"explorer","vscode":"code","vs code":"code","visual studio code":"code","visual studio":"code","cmd":"cmd","powershell":"powershell","paint":"mspaint","spotify":"spotify","discord":"discord","steam":"steam","task manager":"taskmgr"}
 @tool("open_app", "Open an application.", {"name": {"type": "string"}}, ["name"])
 def _open_app(name: str):
     system = platform.system(); key = name.lower().strip()
@@ -4212,15 +4219,15 @@ async def stream_chat(user_text: str):
         except Exception: pass
 
 # ---- the everyday commands answered on the spot, Siri-style: no model call, so they're instant
-_Q_LEAD = re.compile(r"^(?:(?:(?:hey |ok(?:ay)? )?jarvis|okay|ok|alright|all right|so|uh|um|please|can you|could you|would you|i want you to|i need you to|go ahead and)[,\s]+)+", re.I)
+_Q_LEAD = re.compile(r"^(?:(?:(?:hey |ok(?:ay)? )?jarvis|okay|ok|alright|all right|so|uh|um|please|can you|could you|would you|i want(?:ed)? you to|i want(?:ed)? to|i need you to|i(?:'d| would) like you to|go ahead and)[,\s]+)+", re.I)
 _Q_TIME = re.compile(r"^(?:what(?:'s| is) the time|what time is it|(?:tell me )?the time|time)(?: now| right now)?$", re.I)
 _Q_DATE = re.compile(r"^(?:what(?:'s| is) (?:the date|today(?:'s date)?)|what day is (?:it|today)|(?:today's )?date)(?: today)?$", re.I)
 _Q_OPEN = re.compile(r"^(?:open|launch)(?: up)?(?: the| my)? (.+?)(?: app)?$", re.I)
 _Q_OPEN_TYPE = re.compile(r"^(?:open|launch)(?: up)?(?: the| my)? (.+?)(?: app)?,?(?: and)?(?: then)? type(?: in| out)? (.+)$", re.I)
 _Q_TYPE_IN = re.compile(r"^type(?: in| out)? (.+?) (?:in|into|on) (?:the |my |a )?(?:new )?(.+?)(?: app)?$", re.I)
 _Q_WRITE = re.compile(r"\b(?:write|create|make|code|build|draft|generate|give me)\b", re.I)
-_Q_WRITE_APP = re.compile(r"\b(?:in|into|on|inside|open|launch)(?: up)? (?:the |my |a )?(?:new )?([a-z+]+(?: [a-z+]+)?)", re.I)
-_WRITING_APPS = {"notepad", "vscode", "vs code"}      # apps you write into; "make it louder on Spotify" is not a writing job
+_Q_WRITE_APP = re.compile(r"\b(?:in|into|on|inside|open|launch)(?: up)? (?:the |my |a )?(?:new )?([a-z+]+(?: [a-z+]+){0,2})", re.I)
+_WRITING_APPS = {"notepad", "vscode", "vs code", "visual studio code", "visual studio"}      # apps you write into; "make it louder on Spotify" is not a writing job
 _Q_CONTENT = re.compile(r"\b(code|website|web ?page|letter|essay|story|poem|email|program|script|list|about|concerning|for a|for an|article|report)\b", re.I)
 _Q_TYPE = re.compile(r"^type(?! of\b)(?: in| out)? (.+)$", re.I)
 _APP_TITLES = {"notepad": "Notepad", "calc": "Calculator", "chrome": "Chrome", "msedge": "Edge", "firefox": "Firefox", "explorer": "File Explorer",
@@ -4252,9 +4259,13 @@ def _quick_reply(text):
     run = lambda tool, **a: str(_exec_tool(tool, json.dumps(a)))
     if _Q_WRITE.search(t) and len(t) < 400:            # "open VS Code and write the code for a 3D website": write it, open the app, paste it
         for cand in _Q_WRITE_APP.findall(t):
-            app = _app_named(cand) or _app_named(cand.split()[0])
+            w = cand.split(); app = next((a for n in (3, 2, 1) if len(w) >= n and (a := _app_named(" ".join(w[:n])))), None)
             if app in _WRITING_APPS:                   # writing takes a while: say so now, report when it's in
-                threading.Thread(target=lambda: _broadcast_ws("proactive:" + run("write_into_app", app=app, request=text.strip())), daemon=True).start()
+                def job(app=app):
+                    try: said = run("write_into_app", app=app, request=text.strip())
+                    except Exception as e: said = f"I couldn't write that ({type(e).__name__})."
+                    print(f"[WRITE] {said}"); _broadcast_ws("proactive:" + said)
+                threading.Thread(target=job, daemon=True).start()
                 return f"On it. I'll write that and put it in {_app_title(app)}."
     if len(t) > 90: return None
     if _Q_TIME.match(t): return time.strftime("It's %I:%M %p.").replace(" 0", " ").replace("It's 0", "It's ")
