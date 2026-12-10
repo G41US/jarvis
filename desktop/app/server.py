@@ -3479,25 +3479,6 @@ def _stt_unsure(r, text):
     if unsure: print(f"[STT] dropped as unclear (confidence {avg:.2f}, no-speech {nsp:.2f}): {text!r}")
     return unsure
 
-def _stt_confidence(r):
-    segs = getattr(r, "segments", None) or (getattr(r, "model_extra", None) or {}).get("segments") or []
-    lp = [sg.get("avg_logprob") if isinstance(sg, dict) else getattr(sg, "avg_logprob", None) for sg in segs]
-    lp = [x for x in lp if x is not None]
-    return sum(lp) / len(lp) if lp else 0.0
-
-def _stt_gemini(a_f32):
-    """Gemini transcribes the clip: it copes with Nigerian English better than Whisper. '' = no clear speech, None = unavailable."""
-    import base64
-    try:
-        r = _gemini_create(messages=[{"role": "user", "content": [
-            {"type": "text", "text": "Transcribe exactly what this Nigerian English speaker says to his assistant Jarvis, in standard spelling. "
-                                     "Output only the words. If there is no clear speech, output nothing."},
-            {"type": "input_audio", "input_audio": {"data": base64.b64encode(_wav_bytes(a_f32)).decode(), "format": "wav"}}]}],
-            max_tokens=200, temperature=0.0)
-        return (r.choices[0].message.content or "").strip().strip('"')
-    except Exception as e:
-        print(f"[STT] Gemini: {str(e)[:120]}"); return None
-
 def _stt_groq(a_f32):
     """Groq's hosted Whisper: much more accurate than tiny.en and usually faster than CPU. None = unavailable."""
     if STT_BACKEND == "local" or not _groq_usable(): return None
@@ -3513,10 +3494,6 @@ def _stt_groq(a_f32):
             r = cl.audio.transcriptions.create(file=upload, model=GROQ_STT_MODEL,
                                                language="en", prompt=STT_PROMPT, response_format="verbose_json", temperature=0.0)
             text = (getattr(r, "text", None) or "").strip()
-            if text and _stt_confidence(r) < -0.45 and _gemini_ok():       # Whisper unsure (often the accent): Gemini listens too
-                heard = _stt_gemini(a_f32)
-                if heard is not None:
-                    print(f"[STT] Whisper unsure ({text!r}); Gemini heard {heard!r}"); return heard
             return "" if _stt_unsure(r, text) else text
         except Exception as e:
             if opus and "400" in str(e) and not GROQ_STATE.get("no_opus"):   # Groq refused the format: WAV from now on
