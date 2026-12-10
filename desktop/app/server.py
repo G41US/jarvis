@@ -868,6 +868,26 @@ try:
     print(f"Piper ready: {len(VOICES)} voices.")
 except Exception as e: print(f"Piper unavailable ({e}).")
 
+_ABBR = re.compile(r"\b(?:e\.g|i\.e|etc|vs|Mr|Mrs|Ms|Dr|St|No|approx)\.", re.I)
+_ABBR_SAY = {"e.g.": "for example", "i.e.": "that is", "etc.": "and so on", "vs.": "versus", "approx.": "about"}
+def _phrases(text):
+    """Split what Jarvis says where a person would pause, with the pause each mark gets: a full stop, a question, a dash, a colon.
+    Commas stay inside a phrase (the voice already breathes on those)."""
+    t = _ABBR.sub(lambda m: _ABBR_SAY.get(m.group(0).lower(), m.group(0)[:-1]), text or "")
+    t = re.sub(r"\s*[\u2014\u2013]\s*|\s+-\s+", " \u2014 ", t)               # dashes, however they were typed
+    parts = re.split(r"(?<=[.!?])\s+|\s*(\u2014|;|:(?=\s))\s*", t)
+    out, i = [], 0
+    while i < len(parts):
+        seg, mark = (parts[i] or "").strip(), parts[i + 1] if i + 1 < len(parts) else None
+        i += 2
+        if not re.search(r"[A-Za-z0-9]", seg): continue
+        end = seg[-1]
+        gap = 0.36 if end == "?" else 0.32 if end in ".!" else 0.2 if mark in ("\u2014", ":") else 0.24 if mark == ";" else 0.3
+        if mark in ("\u2014", ";", ":") and end not in ".!?,": seg += ","
+        out.append((seg, gap))
+    if out: out[-1] = (out[-1][0], 0.0)
+    return out or [(text, 0.0)]
+
 def synth_piper(text, voice_name=None):
     local = {k: v for k, v in VOICES.items() if v is not None}     # the Groq entries are names only
     if not local: return None
@@ -878,8 +898,20 @@ def synth_piper(text, voice_name=None):
     syn_config = None
     try:
         from piper import SynthesisConfig
-        syn_config = SynthesisConfig(length_scale=0.88, noise_scale=0.667, noise_w_scale=0.8)
+        syn_config = SynthesisConfig(length_scale=0.93, noise_scale=0.7, noise_w_scale=0.85)   # a touch slower and looser: less machine-like
     except Exception: pass
+    if hasattr(voice, "synthesize"):           # phrase by phrase with real pauses: Piper alone runs sentences together and ignores dashes
+        try:
+            out, rate = bytearray(), None
+            for phrase, gap in _phrases(text):
+                for ch in (voice.synthesize(phrase, syn_config=syn_config) if syn_config is not None else voice.synthesize(phrase)):
+                    rate = rate or ch.sample_rate; out += ch.audio_int16_bytes
+                if rate: out += bytes(int(rate * gap) * 2)
+            if rate and len(out) > 100:
+                import io; bio = io.BytesIO()
+                with wave.open(bio, "wb") as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate); w.writeframes(bytes(out))
+                return bio.getvalue()
+        except Exception as e: print(f"[PIPER] phrase synth fail ({type(e).__name__}: {e}); whole text instead")
     if hasattr(voice, "synthesize_wav"):
         try:
             path = tempfile.mktemp(suffix=".wav")
@@ -1216,7 +1248,9 @@ def build_system_prompt():
         "HEARING HIM: what he says reaches you through speech recognition, and he speaks Nigerian English, so words are sometimes "
         "misheard ('notes part' = Notepad, 'bs code' = VS Code). Go by what he most likely meant from the sounds and the context, "
         "including Nigerian expressions (abeg, oya, wahala, sharp sharp, how far). Act on the likely meaning; ask only when two "
-        "readings would lead to different actions and you truly can't tell.\n\n"
+        "readings would lead to different actions and you truly can't tell. The open mic also catches the TV, other people and your "
+        "own voice coming back: a fragment that asks for nothing ('Two minutes.', 'Okay.', 'Shit.') is never a command. Don't set a "
+        "timer, open, play, send or change anything unless he clearly asked for it; just answer briefly or let it pass.\n\n"
         "HOW YOU TALK (this is a spoken conversation, not a Q&A; every word is said out loud):\n"
         "- Talk the way a sharp friend who knows him well talks out loud. React to what he actually said first: a feeling gets acknowledged, "
         "a joke gets a line back, news gets a reaction, a plan gets your honest take.\n"

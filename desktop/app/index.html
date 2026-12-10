@@ -1190,8 +1190,13 @@ function updateScanFace(S, dt, t) {
   S.mat.opacity = S.fade * avatarAlphaForScan();
   if (avatarModel) avatarModel.visible = false;
 }
-let faceDimA = 1;           // a card opened full size, or the wall of cards: the face steps back and dims, it never vanishes
-function avatarAlphaForScan() { faceDimA += ((window.__jvFaceDim ? 0.2 : 1) - faceDimA) * 0.08; return window.__jvFaceOff ? 0 : faceDimA; }
+let faceDimA = 1, faceLendA = 1;           // a card opened full size, or the wall of cards: the face steps back and dims, it never vanishes
+function avatarAlphaForScan() {
+  faceDimA += ((window.__jvFaceDim ? 0.2 : 1) - faceDimA) * 0.08;
+  const lend = Math.max(0, Math.min(1, ((window.__jvLendUntil || 0) - performance.now()) / 500));   // dots out making a card: the face thins a little
+  faceLendA += ((1 - 0.45 * lend) - faceLendA) * 0.1;
+  return window.__jvFaceOff ? 0 : faceDimA * faceLendA;
+}
 window.__jvScanUpdate = null;
 var scanPending = true;      // until the face scan is up (or fails), the stand-in avatar stays hidden
 function showAvatarInstead() { if (!scanPending) return; scanPending = false; if (avatarModel && !window.__jvScan) avatarModel.visible = true; }

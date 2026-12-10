@@ -127,13 +127,24 @@ document.head.appendChild(el('style', null, `
 // ============================================================
 const card = el('div'); card.id = 'pc-card'; hud.appendChild(card);
 let cardTimer = null, cardKind = null;
+let cardGen = 0;                 // the side card, like every card, is made of the face's dots (fx.js form): out of the face, and back on close
 function showCard(kind, html, holdMs) {
+  const fresh = !card.classList.contains('on') || card.dataset.leaving; cardGen++; delete card.dataset.leaving;
   card.innerHTML = html; card.style.removeProperty('--dx'); card.style.removeProperty('--dy');
   card.classList.add('on'); document.body.classList.add('pc-card-on'); cardKind = kind;
+  if (fresh && window.__jvForm) window.__jvForm(card);
   clearTimeout(cardTimer); if (holdMs) cardTimer = setTimeout(hideCard, holdMs);
   window.__jvWake && window.__jvWake(); window.__jvGlobe && window.__jvGlobe.layout();
 }
-function hideCard() { card.classList.remove('on'); document.body.classList.remove('pc-card-on'); cardKind = null; clearTimeout(cardTimer); window.__jvGlobe && window.__jvGlobe.layout(); }
+function hideCard() {
+  clearTimeout(cardTimer); cardKind = null;
+  if (!card.classList.contains('on') || card.dataset.leaving) return;
+  const gen = ++cardGen; card.dataset.leaving = '1';
+  const gone = () => { if (gen !== cardGen) return; delete card.dataset.leaving;
+    card.classList.remove('on'); document.body.classList.remove('pc-card-on'); window.__jvGlobe && window.__jvGlobe.layout();
+    setTimeout(() => { if (gen === cardGen) { card.style.opacity = ''; card.style.filter = ''; card.style.transition = ''; } }, 600); };
+  if (window.__jvForm) window.__jvForm(card, true, gone); else gone();
+}
 card.addEventListener('dblclick', hideCard);
 addEventListener('keydown', e => { if (e.key === 'Escape') { if (feeds.on) feeds.close(); else if (cardKind) hideCard(); else if (window.__jvHolo && window.__jvHolo.has()) window.__jvHolo.clear(); else globe.hide(); } });
 
@@ -682,6 +693,44 @@ const holo = (() => {
   }
   let CARD_GLOW = null;
 
+  // Cards are made of the face's own gold dots: they stream out of the face, settle into the card's shape (no frame, just dots),
+  // and the card fades in where they landed; closing runs it backwards, the dots flying home into the face.
+  const DUST_VS = `attribute vec3 off; attribute vec2 grid; attribute float del; attribute float sz; uniform vec3 uFace; uniform mat4 uPanel;
+    uniform float uK; uniform float uA; uniform float uPx; varying float vA;
+    void main() {
+      float t = clamp((uK - del * 0.35) / 0.65, 0.0, 1.0), e = t * t * (3.0 - 2.0 * t);
+      vec3 a = uFace + off, b = (uPanel * vec4(grid, 0.0, 1.0)).xyz, c = mix(a, b, 0.5) + vec3(off.x * 1.6, 0.22 + off.y * 0.8, 0.45);
+      vec3 p = mix(mix(a, c, e), mix(c, b, e), e);
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
+      vA = uA * (0.55 + 0.45 * sz) * (0.65 + 0.35 * e);
+      gl_PointSize = (1.5 + 1.7 * sz) * uPx * (4.0 / -mv.z) * (1.0 + (1.0 - e) * 0.9);
+      gl_Position = projectionMatrix * mv; }`;
+  const DUST_FS = `varying float vA; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; float a = smoothstep(1.0, 0.0, d) * vA; if (a < 0.02) discard;
+    gl_FragColor = vec4(vec3(1.0, 0.86, 0.58) * a, a); }`;
+  const FACE_W = new THREE.Vector3(0, 0.05, 0);
+  function aimAtFace() {                         // where the face is, on the plane the cards start from (z = 0 fills the screen exactly)
+    const c = window.__jvDots && window.__jvDots.center(); if (!c || !camera) return;
+    FACE_W.set((c.x / innerWidth * 2 - 1) * camera.aspect, 1 - c.y / innerHeight * 2, 0);
+  }
+  function makeDust(w, h) {
+    const n = Math.round(Math.min(1500, Math.max(700, w * h * 5200))), cols = Math.max(8, Math.round(Math.sqrt(n * w / h))), rows = Math.ceil(n / cols);
+    const off = new Float32Array(n * 3), grid = new Float32Array(n * 2), del = new Float32Array(n), sz = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random());
+      off[i * 3] = Math.cos(a) * r * 0.24; off[i * 3 + 1] = Math.sin(a) * r * 0.32; off[i * 3 + 2] = (Math.random() - 0.5) * 0.12;
+      const cx = i % cols, cy = Math.floor(i / cols);
+      grid[i * 2] = ((cx + 0.5 + (Math.random() - 0.5) * 0.5) / cols - 0.5) * w; grid[i * 2 + 1] = ((cy + 0.5 + (Math.random() - 0.5) * 0.5) / rows - 0.5) * h;
+      del[i] = Math.random() * 0.6 + (0.5 - grid[i * 2 + 1] / h) * 0.4;     // the bottom of the card fills first, the top last
+      sz[i] = Math.random();
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('off', new THREE.BufferAttribute(off, 3));
+    g.setAttribute('grid', new THREE.BufferAttribute(grid, 2)); g.setAttribute('del', new THREE.BufferAttribute(del, 1)); g.setAttribute('sz', new THREE.BufferAttribute(sz, 1));
+    const p = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: DUST_VS, fragmentShader: DUST_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: { uFace: { value: FACE_W }, uPanel: { value: new THREE.Matrix4() }, uK: { value: 0 }, uA: { value: 0 }, uPx: { value: renderer.getPixelRatio() } } }));
+    p.frustumCulled = false; p.renderOrder = 400; scene.add(p); return p;
+  }
+
   function init() {
     renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25));
@@ -896,6 +945,7 @@ const holo = (() => {
     it.mesh.add(it.glow); it.glow.position.z = -0.002;
     it.streak = new THREE.Line(new THREE.BufferGeometry().setFromPoints([ORB.clone(), ORB.clone()]), new THREE.LineBasicMaterial({ color: 0xffd38a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
     scene.add(it.streak);
+    it.dust = makeDust(w, h);
     it.pos = ORB.clone(); it.scale = 0.01; it.op = 1; it.ry = 0; it.lift = 0;
     if (data.image) { it.pic = new Image(); it.pic.onload = () => paint(it); it.pic.src = '/holo/img?u=' + encodeURIComponent(data.image); }
     return it;
@@ -910,6 +960,7 @@ const holo = (() => {
       room.forEach((d, k) => items.push(makeItem(d, items.length, now + 120 + k * 95)));
       wave.userData.t0 = now + 100; lastTouch = now; return;
     }
+    aimAtFace();
     clear(true); focused = -1; hovered = -1; ring = ringT = 0; spinV = 0; coasting = false; closingAt = 0; layout = 'arc'; arcStart = 0; focusScale = 1.5; turnId = msg.turn;
     launchAt = now + 450; wave.userData.fired = false;
     items = list.map((d, i) => makeItem(d, i, launchAt + i * 95));
@@ -919,7 +970,7 @@ const holo = (() => {
       if (items.length > 1) setTimeout(() => window.__jvLookAt(innerWidth * 0.14, innerHeight * 0.42, 800), 1750); }
     lastTouch = now; activate(true);
   }
-  function dispose(it) { scene.remove(it.mesh); scene.remove(it.streak); it.mesh.geometry.dispose(); it.glow.geometry.dispose(); it.glow.material.dispose(); it.mat.dispose(); it.tex.dispose(); it.streak.geometry.dispose(); it.streak.material.dispose(); }
+  function dispose(it) { scene.remove(it.dust); it.dust.geometry.dispose(); it.dust.material.dispose(); scene.remove(it.mesh); scene.remove(it.streak); it.mesh.geometry.dispose(); it.glow.geometry.dispose(); it.glow.material.dispose(); it.mat.dispose(); it.tex.dispose(); it.streak.geometry.dispose(); it.streak.material.dispose(); }
   function removeItem(it) {
     const k = items.indexOf(it); if (k < 0) return;
     dispose(it); items.splice(k, 1);
@@ -933,8 +984,11 @@ const holo = (() => {
     if (instant) { items.forEach(dispose); items = []; return; }
     if (closingAt) return;
     const now = performance.now(); closingAt = now; focused = -1;
+    aimAtFace();
     items.forEach((it, k) => { it.leaving = now + k * 55; it.from = it.pos.clone(); it.fromScale = it.scale; it.held = null; });
-    setTimeout(() => { if (closingAt === now) { clear(true); closingAt = 0; wave.userData.t0 = performance.now(); activate(false); } }, 900 + items.length * 55);
+    window.__jvLendUntil = now + 500;                                  // the face is a little thin until its dots come home
+    setTimeout(() => window.__jvDots && window.__jvDots.ring(0xffe2a0, 0, 0.45, 0.85), 1050);
+    setTimeout(() => { if (closingAt === now) { clear(true); closingAt = 0; wave.userData.t0 = performance.now(); activate(false); } }, 1250 + items.length * 55);
   }
   function activate(on) {
     window.__jvHoloActive = on || head.on;
@@ -1098,29 +1152,27 @@ const holo = (() => {
         if (it.op <= 0) removeItem(it); continue;
       }
       if (it.leaving) {
-        const a = clamp01((now - it.leaving) / 650), e = a * a;
-        _m.copy(it.from).lerp(ORB, 0.5).add(_b.set(0, 0.35, 0.3));
-        m.position.copy(it.from).multiplyScalar((1 - e) * (1 - e)).add(_m.multiplyScalar(2 * (1 - e) * e)).add(_b.copy(ORB).multiplyScalar(e * e));
-        m.scale.setScalar(Math.max(0.01, it.fromScale * (1 - e))); m.rotation.y = it.ry + e * Math.PI;
-        mat.uReveal.value = 1 - a; it.glow.material.opacity = (1 - a) * 0.5; it.streak.material.opacity = Math.sin(Math.PI * a) * 0.6;
-        it.streak.geometry.attributes.position.setXYZ(1, m.position.x, m.position.y, m.position.z); it.streak.geometry.attributes.position.needsUpdate = true;
+        const a = clamp01((now - it.leaving) / 1100), du = it.dust.material.uniforms;
+        m.position.copy(it.from); m.scale.setScalar(it.fromScale); m.rotation.y = it.ry;
+        mat.uReveal.value = 1; mat.uOpacity.value = it.op * (1 - clamp01(a / 0.3)); it.glow.material.opacity = (1 - clamp01(a / 0.3)) * 0.4; it.streak.material.opacity = 0;
+        m.updateMatrixWorld(true); du.uPanel.value.copy(m.matrixWorld);
+        du.uK.value = 1 - easeOut(clamp01((a - 0.12) / 0.88)); du.uA.value = clamp01(a / 0.12) * (1 - clamp01((a - 0.85) / 0.15));
         m.renderOrder = 10 + Math.round((m.position.z + 3) * 100); continue;
       }
       if (now < it.born) { m.visible = false; continue; }
       m.visible = true;
       if (it.held) { _p.copy(it.held); sc = 1.25; op = 1; ry = 0; glow = 1; }
-      const a = clamp01((now - it.born) / 1150);
+      const a = clamp01((now - it.born) / 1500), du = it.dust.material.uniforms;
       if (a < 1 && !it.held) {
-        const e = easeOut(a);
-        _m.copy(ORB).lerp(_p, 0.5).add(_b.set(Math.sin(i * 2.4) * 0.25, 0.5, 0.55));
-        it.pos.copy(ORB).multiplyScalar((1 - e) * (1 - e)).add(_m.multiplyScalar(2 * (1 - e) * e)).add(_b.copy(_p).multiplyScalar(e * e));
-        it.scale = sc * easeBack(clamp01(a * 1.25)); it.ry = ry + (1 - e) * Math.PI * 1.15; it.op = op;
-        m.scale.set(it.scale, it.scale * (0.08 + 0.92 * easeOut(clamp01(a * 1.5))), 1);
-        mat.uReveal.value = clamp01((a - 0.15) / 0.75);
-        it.streak.material.opacity = Math.sin(Math.PI * clamp01(a * 1.4)) * 0.75;
-        it.streak.geometry.attributes.position.setXYZ(1, it.pos.x, it.pos.y, it.pos.z); it.streak.geometry.attributes.position.needsUpdate = true;
-        it.glow.material.opacity = 0.6 * (1 - a) + 0.15;
+        if (!it.lent) { it.lent = true; window.__jvLendUntil = performance.now() + 900; }      // the dots leave the face for a moment
+        it.pos.copy(_p); it.scale = sc; it.ry = ry; it.op = op;
+        m.scale.setScalar(sc); m.position.copy(_p); m.rotation.set(0, ry, 0); m.updateMatrixWorld(true); du.uPanel.value.copy(m.matrixWorld);
+        du.uK.value = clamp01(a / 0.62); du.uA.value = (op > 0.02 ? 1 : 0) * (1 - clamp01((a - 0.72) / 0.28));
+        const show = clamp01((a - 0.55) / 0.4);
+        mat.uReveal.value = show; it.op = op * show; it.streak.material.opacity = 0;
+        it.glow.material.opacity = 0.3 * Math.sin(Math.PI * show);
       } else {
+        if (du.uA.value) du.uA.value = 0;
         const k = damp(it.held ? 16 : 7, dt);
         it.pos.lerp(_p, k); it.scale += (sc - it.scale) * k; it.ry += (ry - it.ry) * k; it.op += (op - it.op) * damp(6, dt);
         it.lift += ((hovered === i && focused < 0 && !it.held ? 0.06 : 0) - it.lift) * k;

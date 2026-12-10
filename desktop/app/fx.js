@@ -156,39 +156,66 @@ function shutdown() {
   tone([[440, 200, .03], [220, 500, .03]]);
 }
 
-// ============ a stream of gold dots flying out of the face to whatever just appeared ============
+// ============ cards are made of the face's dots: they fly out of the face into the card's shape (no frame, just dots), the card fades
+// in where they landed, and on close the card breaks back into dots that fly home into the face ============
 const cv = el('canvas'); cv.id = 'fx-dots'; root.prepend(cv);
 const g2 = cv.getContext('2d'), flying = [];
 const sprite = (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'), r = g.createRadialGradient(16, 16, 0, 16, 16, 16);
   r.addColorStop(0, 'rgba(255,248,225,1)'); r.addColorStop(0.25, 'rgba(255,215,131,.8)'); r.addColorStop(1, 'rgba(255,200,110,0)'); g.fillStyle = r; g.fillRect(0, 0, 32, 32); return c; })();
-function stream(node, n = 90) {
-  if (calm) return;
-  const from = dots()?.center(); if (!from) return;
-  const pr = (node.offsetParent || document.body).getBoundingClientRect(), t0 = performance.now();      // where the card settles (its fly-in transform aside)
-  const box = { left: pr.left + node.offsetLeft, top: pr.top + node.offsetTop, width: node.offsetWidth, height: node.offsetHeight };
+function boxOf(node) {                    // where the card sits, its own fly-in or slide transform aside
+  const pr = (node.offsetParent || document.body).getBoundingClientRect();
+  return { left: pr.left + node.offsetLeft, top: pr.top + node.offsetTop, width: node.offsetWidth, height: node.offsetHeight };
+}
+function form(node, back = false, done) {
+  const from = dots()?.center(), box = boxOf(node);
+  if (calm || !from || !box.width) { done?.(); return; }
+  const n = Math.round(Math.min(900, Math.max(260, box.width * box.height / 190))), cols = Math.max(6, Math.round(Math.sqrt(n * box.width / box.height))), rows = Math.ceil(n / cols);
+  const t0 = performance.now(), TRAVEL = back ? 620 : 700;
+  window.__jvLendUntil = t0 + (back ? 400 : 900);
+  node.style.transition = 'opacity .38s ease, filter .38s ease, transform .5s ease';
+  if (!back) { node.style.opacity = '0'; node.style.filter = 'blur(10px) brightness(1.8)'; later(TRAVEL * 0.8, () => { node.style.opacity = ''; node.style.filter = ''; }); }
+  else { node.style.opacity = '0'; node.style.filter = 'blur(8px) brightness(1.8)'; later(TRAVEL + 260, () => { done?.(); dots()?.ring(0xffe2a0, 0, 0.4, 0.8); }); }
   for (let i = 0; i < n; i++) {
-    const tx = box.left + Math.random() * box.width, ty = box.top + Math.random() * box.height;
-    const mx = (from.x + tx) / 2 + (Math.random() - 0.5) * 220, my = Math.min(from.y, ty) - 60 - Math.random() * 140;    // arc up and over
-    flying.push({ x0: from.x + (Math.random() - 0.5) * 60, y0: from.y + (Math.random() - 0.5) * 80, mx, my, tx, ty, at: t0 + i * 6, dur: 520 + Math.random() * 260, s: 5 + Math.random() * 7 });
+    const cx = i % cols, cy = Math.floor(i / cols);
+    const gx = box.left + (cx + 0.5 + (Math.random() - 0.5) * 0.6) / cols * box.width, gy = box.top + (cy + 0.5 + (Math.random() - 0.5) * 0.6) / rows * box.height;
+    const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()), fx = from.x + Math.cos(a) * r * 70, fy = from.y + Math.sin(a) * r * 95;
+    const mx = (fx + gx) / 2 + (Math.random() - 0.5) * 160, my = Math.min(fy, gy) - 40 - Math.random() * 120;     // arc up and over
+    const lag = Math.random() * 180 + (back ? (cy / rows) * 120 : (1 - cy / rows) * 160);
+    flying.push(back
+      ? { x0: gx, y0: gy, mx, my, tx: fx, ty: fy, at: t0 + 140 + lag, dur: TRAVEL - lag * 0.5, s: 3 + Math.random() * 4, pre: 140 + lag, hold: 0 }
+      : { x0: fx, y0: fy, mx, my, tx: gx, ty: gy, at: t0 + lag, dur: TRAVEL - lag * 0.5, s: 3 + Math.random() * 4, pre: 0, hold: 380 });
   }
   if (flying.length === n) requestAnimationFrame(drawDots);
 }
+const stream = node => form(node);
 function drawDots() {
   const w = cv.width = innerWidth * devicePixelRatio, h = cv.height = innerHeight * devicePixelRatio, now = performance.now();
   g2.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0); g2.clearRect(0, 0, w, h); g2.globalCompositeOperation = 'lighter';
   for (let i = flying.length - 1; i >= 0; i--) {
-    const p = flying[i], k = (now - p.at) / p.dur; if (k < 0) continue; if (k >= 1) { flying.splice(i, 1); continue; }
-    const e = 1 - Math.pow(1 - k, 2), u = 1 - e, x = u * u * p.x0 + 2 * u * e * p.mx + e * e * p.tx, y = u * u * p.y0 + 2 * u * e * p.my + e * e * p.ty;
-    g2.globalAlpha = Math.min(1, k * 6) * (1 - Math.max(0, k - 0.8) * 5); g2.drawImage(sprite, x - p.s / 2, y - p.s / 2, p.s, p.s);
+    const p = flying[i];
+    if (now < p.at) {                                   // closing: the dots show on the card first, then leave
+      if (p.pre && now > p.at - p.pre) { g2.globalAlpha = Math.min(1, (now - (p.at - p.pre)) / 120); g2.drawImage(sprite, p.x0 - p.s / 2, p.y0 - p.s / 2, p.s, p.s); }
+      continue;
+    }
+    const k = (now - p.at) / p.dur;
+    if (k >= 1) {                                       // landed: rests in the card's shape while the card fades in, then goes
+      const hk = (now - p.at - p.dur) / (p.hold || 1);
+      if (hk >= 1) { flying.splice(i, 1); continue; }
+      g2.globalAlpha = 1 - hk; g2.drawImage(sprite, p.tx - p.s / 2, p.ty - p.s / 2, p.s, p.s); continue;
+    }
+    const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2, u = 1 - e, x = u * u * p.x0 + 2 * u * e * p.mx + e * e * p.tx, y = u * u * p.y0 + 2 * u * e * p.my + e * e * p.ty;
+    const s = p.s * (1 + Math.sin(Math.PI * k) * 0.8);
+    g2.globalAlpha = p.hold ? Math.min(1, k * 5) : 1 - Math.max(0, k - 0.85) * 6; g2.drawImage(sprite, x - s / 2, y - s / 2, s, s);
   }
   if (flying.length) requestAnimationFrame(drawDots); else g2.clearRect(0, 0, w, h);
 }
+window.__jvForm = form;                   // hud_extra's side card uses it too
 
 // ============ cards ============
 function card(kind, html, holdMs, cls = '') {
-  const c = el('div', 'fx-card fly ' + cls, `<button class="x" title="Dismiss">×</button>${html}`);
+  const c = el('div', 'fx-card ' + cls, `<button class="x" title="Dismiss">×</button>${html}`);
   c.dataset.kind = kind;
-  const close = () => { c.classList.add('out'); later(460, () => c.remove()); };
+  const close = () => { if (c.closing) return; c.closing = true; c.style.pointerEvents = 'none'; form(c, true, () => c.remove()); };
   c.querySelector('.x').onclick = close; c.ondblclick = close; c.close = close;
   col.appendChild(c);
   const cards = [...col.querySelectorAll('.fx-card:not(#fx-board):not(.out)')]; if (cards.length > 2) cards[0].close?.();   // the board and two cards fit
@@ -216,7 +243,7 @@ const askBox = el('div'); askBox.id = 'fx-ask'; root.appendChild(askBox);
 const asking = new Map();       // id -> {node, resolve(ok)}
 function ask(id, goal, text, resolve, seconds = 300) {
   if (asking.has(id)) return;
-  const c = el('div', 'fx-card fly', `<div class="tag">Permission required<span>${now()}</span></div>
+  const c = el('div', 'fx-card', `<div class="tag">Permission required<span>${now()}</span></div>
     <div class="what">${esc(text)}</div><div class="why">${esc(goal)}</div>
     <div class="fx-btns"><button class="go">Allow</button><button>Deny</button></div>
     <div class="hint">or just say "yes" or "no"</div><div class="timer" style="--t:${seconds}s"></div>`);
@@ -227,7 +254,8 @@ function ask(id, goal, text, resolve, seconds = 300) {
 }
 function settle(id, ok) {
   const a = asking.get(id); if (!a) return; asking.delete(id);
-  a.node.classList.remove('fly'); a.node.classList.add(ok ? 'ok' : 'no'); later(720, () => a.node.remove());
+  if (ok) { a.node.classList.add('ok'); later(300, () => form(a.node, true, () => a.node.remove())); }   // a gold flash, then home to the face
+  else form(a.node, true, () => a.node.remove());
 }
 const agentAnswer = (id, ok) => fetch('/agent/approve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, ok }) });
 
