@@ -3906,7 +3906,8 @@ def _exec_tool(name, raw_args):
 SAY_AS_IS = {"mission", "lessons", "xray_mirror", "vitals", "inner_voice", "globe", "holo", "show_public_cam", "play_music", "connect_spotify", "holo_desk", "gesture_mode", "window_control", "open_app", "set_volume", "media_control",
              "lock_pc", "take_screenshot", "set_timer", "remember", "forget_memory", "set_preference", "forget_preference", "set_reminder",
              "flip_coin", "roll_dice", "take_note", "set_voice", "map_control", "stop_navigation", "show_images", "google_account",
-             "spotify_play", "spotify_pause", "spotify_next", "spotify_previous", "link_phone", "unlink_phone", "take_calls"}
+             "spotify_play", "spotify_pause", "spotify_next", "spotify_previous", "link_phone", "unlink_phone", "take_calls",
+             "deep_work", "do_task", "use_computer", "write_into_app"}   # background jobs: say "on it" and stop; the real result comes when it's done
 
 def _stream_groq_tools(messages, scratch):
     """Speed: ONE streaming request per round. The model's words are spoken the moment they arrive, and if
