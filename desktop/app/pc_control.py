@@ -76,6 +76,8 @@ _CODE_ASK = re.compile(r"\b(code|program|script|website|web ?site|web ?page|land
 
 def _unfence(text): return re.sub(r"^```[\w-]*\n|\n?```\s*$", "", (text or "").strip())
 
+ASK_CLAUDE = re.compile(r"^\W*(?:(?:hey )?jarvis,?\s*)?(?:please\s+)?(?:use|ask|get|let|have)\s+claude\s+(?:to\s+|for\s+|and\s+|on\s+)?(?:this:?\s*)?(.{6,})", re.I)
+
 def _just_the_file(text):
     """The file inside a reply that may add a sentence before or after it."""
     text = text or ""
@@ -447,6 +449,67 @@ def install(ns):
         os.startfile(path) if WIN else None             # an app we can't start with a file: open it with whatever handles that kind of file
         return f"I saved it as {os.path.basename(path)} in Documents, Jarvis, and opened it."
 
+    CLAUDE = {"proc": None, "task": "", "stop": False}
+
+    def claude_job(task):
+        """Claude Code, signed in to his Claude plan, does the whole job on the PC with its own tools; Jarvis says the result."""
+        import subprocess
+        exe = _claude_cli(); home = os.path.expanduser("~")
+        env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}        # his plan, never a pay-per-use key
+        folder = os.path.join(home, "Documents", "Jarvis"); os.makedirs(folder, exist_ok=True)
+        ask = ("You are working for Gaius on his Windows PC on behalf of his voice assistant Jarvis, which reads your final reply aloud. "
+               f"His home folder is {home}. Do the task completely yourself with your tools, then check it worked. Save any document, report or "
+               f"other file you make in {folder} unless he named a place. Don't delete or overwrite his files unless he clearly asked for that. "
+               "When you're done, reply with only what Jarvis should say: one to three short spoken sentences in plain words, no markdown, "
+               "naming any file you made. If you couldn't do it, say why in one sentence.\n\nTask: " + task)
+        said = ""
+        for model in ("opus", "sonnet"):
+            if CLAUDE["stop"]: break
+            try:
+                p = subprocess.Popen([exe, "-p", "--model", model, "--permission-mode", "auto", "--output-format", "text"],
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                                     cwd=home, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                CLAUDE["proc"] = p
+                out, err = p.communicate(ask, timeout=1800)
+                said = (out or "").strip()
+                if p.returncode == 0 and said: print(f"[CLAUDE] {model} done: {said[:200]!r}"); break
+                print(f"[CLAUDE] {model}: exit {p.returncode} {(err or out or '')[:200]!r}"); said = ""
+            except subprocess.TimeoutExpired:
+                p.kill(); said = "That job ran past half an hour, so I stopped it."; break
+            except Exception as e: print(f"[CLAUDE] {model}: {type(e).__name__}: {e}")
+        stopped = CLAUDE["stop"]; CLAUDE.update(proc=None, task="", stop=False)
+        if stopped: return                                       # cancelled: say nothing
+        ns["_broadcast_ws"]("proactive:" + (said or "I couldn't finish that one. Claude didn't answer; you may have hit your plan's limit."))
+
+    @tool("ask_claude",
+          "Hand a big job to Claude, a far stronger AI that works on this PC with its own tools (it runs commands, reads and changes files and "
+          "folders, installs and fixes things, researches, writes long documents and reports, plans). Use it for anything heavy: 'organise my "
+          "Downloads folder', 'find out why my PC is slow and fix it', 'research X and write me a report', 'plan my week', 'set up a Python "
+          "project for...', or whenever he says 'use Claude' / 'ask Claude'. Not for quick questions, chat, timers, music or opening one app. "
+          "It runs in the background and reports back when done; tell him it's on it.",
+          {"task": {"type": "string", "description": "the whole job, in his words, with every detail he gave"}}, ["task"])
+    def ask_claude(task=""):
+        if not _claude_cli(): return "Claude isn't set up on this PC yet. Install Claude Code and sign in, then ask again."
+        if CLAUDE["proc"] or CLAUDE["task"]: return f"Claude is still busy with: {CLAUDE['task'][:80]}. Say cancel all to stop it."
+        CLAUDE["task"] = task; CLAUDE["stop"] = False
+        threading.Thread(target=claude_job, args=(task,), daemon=True).start()
+        return "Claude is on it. I'll tell you when it's done."
+
+    def stop_claude():
+        p = CLAUDE.get("proc")
+        if not (p or CLAUDE["task"]): return False
+        CLAUDE["stop"] = True
+        if p:
+            try: p.kill()
+            except Exception: pass
+        CLAUDE.update(proc=None, task=""); return True
+    ns["_stop_claude"] = stop_claude
+
+    def claude_hook(text):                                       # "use Claude to ...", "ask Claude ...": straight to Claude, no guessing
+        m = ASK_CLAUDE.match(text or "")
+        return ask_claude(m.group(1).strip()) if m else None
+    ns.setdefault("_CHAT_HOOKS", []).insert(0, claude_hook)     # before the quick replies, so "use Claude to write..." isn't taken as a write
+
     @tool("browse",
           "Open a new browser tab and go somewhere or search: 'open a new tab in Chrome and search X', 'search X on YouTube / Amazon / "
           "Google', 'open youtube.com', 'open a new tab'. Use this (not open_app or search_web) whenever he wants it in the browser. "
@@ -479,6 +542,9 @@ def install(ns):
     bwords = (r"\b(chrome|edge|firefox|brave|opera|safari|browser|new tab|tabs?|google (it|that|for)|search (for|on|up)|on (youtube|amazon|google|jumia|ebay|"
               r"reddit|github|tiktok|wikipedia)|youtube|website|\w+\.(com|org|net|ng|io|co|ai|dev|app|tv))\b")
     ns["_TOOL_GROUPS"].append((bwords, ("browse",)))
+    ns["_TOOL_GROUPS"].append((r"\b(claude|organi[sz]e|tidy|clean ?up|sort|rename|move|folders?|files?|install|uninstall|fix|repair|diagnos\w*|"
+                               r"why is my|slow|set ?up|configure|research|report|document|essay|plan|analy[sz]e|compare|investigate|automate|script)\b",
+                               ("ask_claude",)))
     words = words + "|" + bwords
     ns["_TOOL_GROUPS"].append((r"^\s*(yes|yeah|yep|sure|go ahead|do it|please do|ok(ay)?|no|nope|stop|cancel|don'?t)\b", ("use_computer",)))
     _needs = ns["_needs_tool"]

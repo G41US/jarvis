@@ -45,6 +45,16 @@ class WriteTests(unittest.TestCase):
         for reply in ["Here's your site:\n```html\n" + page + "\n```\nEnjoy!", "Sure! " + page + " Hope you like it.", page]:
             self.assertEqual(ns["_just_the_file"](reply), page)
 
+    def test_use_claude_goes_straight_to_claude(self):
+        ns = {"re": re}
+        exec(SRC[SRC.index("ASK_CLAUDE = re.compile"):SRC.index("def _just_the_file")], ns)
+        m = lambda t: (ns["ASK_CLAUDE"].match(t) or [None, None])[1]
+        self.assertEqual(m("Jarvis, use Claude to organise my Downloads folder"), "organise my Downloads folder")
+        self.assertEqual(m("ask Claude why my PC is so slow"), "why my PC is so slow")
+        self.assertEqual(m("have Claude plan my week"), "plan my week")
+        self.assertIsNone(m("what is Claude?"))
+        self.assertIsNone(m("I use Claude a lot"))
+
 
 if __name__ == "__main__":
     unittest.main()
