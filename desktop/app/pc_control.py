@@ -113,9 +113,13 @@ shaders (noise, displacement, procedural surfaces, particles), never flat single
 EffectComposer: RenderPass, a subtle UnrealBloomPass, OutputPass. Camera moves with scroll and the mouse, smoothly damped. Cap the
 pixel ratio at 2 and keep 60fps.
 
-MOTION. GSAP 3.12.5 + ScrollTrigger (https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js and .../ScrollTrigger.min.js) and Lenis
-smooth scroll (https://cdn.jsdelivr.net/npm/lenis@1.1.13/dist/lenis.min.js). Eased, calm reveals and scroll-driven scenes; nothing
-bouncy or gimmicky.
+MOTION. GSAP + ScrollTrigger and Lenis smooth scroll, loaded as plain classic scripts before your module (they are NOT ES modules:
+never import them, use the globals gsap, ScrollTrigger and Lenis):
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/lenis@1.1.13/dist/lenis.min.js"></script>
+Only three and three/addons are imported, inside <script type="module">. Eased, calm reveals and scroll-driven scenes; nothing
+bouncy or gimmicky. One error stops the whole page, so make sure every name you use exists.
 
 AVOID (AI slop): purple-to-blue gradient blobs, neon glow on everything, a centred hero plus three identical feature cards, emoji or
 clip-art icons, rainbow colours, plain spheres and cubes in flat colours, drop-shadow overload, cramped text, default system fonts.
@@ -134,6 +138,26 @@ def _until(msg):
     """'You've hit your 5-hour limit · resets 12:20pm (Africa/Lagos)' -> ' until 12:20pm'."""
     m = re.search(r"resets\s+(?:at\s+)?([0-9]{1,2}(?::[0-9]{2})?\s*[ap]m|[A-Z][a-z]{2}\s+\d+[^(\n]*)", msg or "", re.I)
     return f" until {m.group(1).strip()}" if m else (" for a while; I've hit my usage limit" if "limit" in (msg or "").lower() else "")
+
+_GLOBAL_LIBS = '''<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/lenis@1.1.13/dist/lenis.min.js"></script>
+'''
+def _fix_globals(page):
+    """GSAP, ScrollTrigger and Lenis are classic scripts: an 'import Lenis from ...' kills the whole module, so load them as scripts and drop the imports."""
+    fixed, n = re.subn(r"^[ \t]*import\s+[^;\n]*?from\s+['\"]https?://[^'\"]*(?:gsap|lenis|ScrollTrigger)[^'\"]*['\"];?[ \t]*\n?", "", page, flags=re.M | re.I)
+    if n and "gsap.min.js\"></script>" not in fixed: fixed = fixed.replace("</head>", _GLOBAL_LIBS + "</head>", 1)
+    return fixed
+
+def _seconds_until(msg):
+    """Seconds until a '... resets 12:20pm' time today (or tomorrow, if that's passed); None when there's no clock time in it."""
+    m = re.search(r"resets\s+(?:at\s+)?([0-9]{1,2})(?::([0-9]{2}))?\s*([ap]m)", msg or "", re.I)
+    if not m: return None
+    import datetime as dt
+    h = int(m.group(1)) % 12 + (12 if m.group(3).lower() == "pm" else 0); now = dt.datetime.now()
+    at = now.replace(hour=h, minute=int(m.group(2) or 0), second=0, microsecond=0)
+    if at <= now: at += dt.timedelta(days=1)
+    return (at - now).total_seconds()
 
 def _claude_cli():
     import shutil
@@ -456,7 +480,7 @@ def install(ns):
           "'put a shopping list in Word'. It writes the content itself (code, letter, list...), saves it in Documents/Jarvis and opens that file in the app.",
           {"app": {"type": "string", "description": "notepad, vs code, word..."}, "request": {"type": "string", "description": "what to write, in his words"}},
           ["app", "request"])
-    def site_job(request, app):
+    def site_job(request, app, retried=False):
         """A website built like a studio would: designed, built, screenshotted and refined on his PC, then opened in his editor and browser."""
         import subprocess
         exe = _claude_cli(); home = os.path.expanduser("~")
@@ -479,18 +503,17 @@ def install(ns):
                 if "limit" in (out.stderr or out.stdout or "").lower(): LAST_LIMIT[0] = out.stderr or out.stdout; break   # both models share the plan's limit
             except Exception as e: print(f"[SITE] {model}: {type(e).__name__}: {e}")
         page = os.path.join(folder, "index.html")
-        if not os.path.exists(page):                 # plan limit or an error: a quicker version from the everyday model, same brief
-            try:
-                r = ns["_groq_create"](model=ns["GROQ_MODEL"], max_tokens=8000, temperature=0.4, messages=[
-                    {"role": "system", "content": SITE_BRIEF.split("PROCESS.")[0] + "Output only the complete index.html: no explanation, no fences."},
-                    {"role": "user", "content": request}])
-                body = _just_the_file(r.choices[0].message.content)
-                if "<html" in body.lower():
-                    with open(page, "w", encoding="utf-8") as f: f.write(body)
-                    said = f"My full design tools are resting{_until(LAST_LIMIT[0])}, so this is a quicker version. Ask me again after that for the full studio treatment."
-            except Exception as e: print(f"[SITE] fallback: {type(e).__name__}: {e}")
         if not os.path.exists(page):
-            ns["_broadcast_ws"]("proactive:I couldn't build that site just now, sir" + _until(LAST_LIMIT[0]) + "."); return
+            wait = _seconds_until(LAST_LIMIT[0]) if LAST_LIMIT[0] else None
+            if wait is not None and not retried:     # his plan's limit: build it, properly, the moment it lifts (a weaker model only makes slop)
+                ns["_broadcast_ws"](f"proactive:My design tools are resting{_until(LAST_LIMIT[0])}, sir. I'll build it then and open it for you.")
+                LAST_LIMIT[0] = ""; time.sleep(wait + 120); return site_job(request, app, retried=True)
+            ns["_broadcast_ws"]("proactive:I couldn't build that site just now, sir" + (_until(LAST_LIMIT[0]) or "") + "."); return
+        try:
+            with open(page, encoding="utf-8") as f: html = f.read()
+            if _fix_globals(html) != html:
+                with open(page, "w", encoding="utf-8") as f: f.write(_fix_globals(html))
+        except Exception: pass
         code = _app_exe("code")
         if code: subprocess.Popen([code, folder, page])           # the project in his editor...
         if WIN: os.startfile(page)                                # ...and the site itself in his browser

@@ -63,6 +63,17 @@ class WriteTests(unittest.TestCase):
         exec(SRC[SRC.index('LAST_LIMIT = [""]'):SRC.index("def _claude_cli")], ns)
         self.assertEqual(ns["_until"]("You've hit your 5-hour limit \u00b7 resets 12:20pm (Africa/Lagos)\n"), " until 12:20pm")
         self.assertEqual(ns["_until"](""), "")
+        exec(SRC[SRC.index("def _seconds_until"):SRC.index("def _claude_cli")], ns)
+        self.assertTrue(0 < ns["_seconds_until"]("resets 12:20pm (Africa/Lagos)") <= 86400)
+        self.assertIsNone(ns["_seconds_until"]("resets Dec 14"))
+
+    def test_scroll_libraries_load_as_scripts(self):
+        ns = {"re": re}
+        exec(SRC[SRC.index("_GLOBAL_LIBS = "):SRC.index("def _seconds_until")], ns)
+        page = "<html><head></head><script type=module>\nimport Lenis from 'https://cdn.jsdelivr.net/npm/lenis@1.1.13/dist/lenis.min.js';\nnew Lenis();</script></html>"
+        out = ns["_fix_globals"](page)
+        self.assertNotIn("import Lenis", out); self.assertIn('lenis.min.js"></script>\n</head>', out)
+        self.assertEqual(ns["_fix_globals"]("<html>fine</html>"), "<html>fine</html>")
 
 
 if __name__ == "__main__":
