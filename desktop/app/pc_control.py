@@ -364,8 +364,9 @@ def install(ns):
         finally: RUN["busy"] = False
 
     @tool("use_computer",
-          "Do something on his PC by looking at the screen and clicking and typing like a person: any app or website, when no other tool "
-          "does it ('fill in this form', 'turn on dark mode in Settings', 'rename these files in Explorer', 'export the project in Premiere'). "
+          "Do something on his PC by looking at the screen and clicking and typing like a person, only when it truly needs an app's own "
+          "window ('fill in this form', 'turn on dark mode in Settings', 'export the project in Premiere'). Slow: for files, folders, disk "
+          "space, installs, fixing or checking the PC, research or writing, use deep_work instead. "
           "Runs in the background and reports back. action: start (with task), stop, continue (after he said yes to a step that "
           "can't be undone: confirmed=true).",
           {"task": {"type": "string"}, "action": {"type": "string"}, "confirmed": {"type": "boolean"}}, [])
