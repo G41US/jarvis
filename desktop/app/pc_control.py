@@ -101,7 +101,7 @@ def _claude_write(rule, request):
     import subprocess, tempfile
     env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}   # a key in the environment would bill the API instead of his plan
     ask = (rule + " Make it detailed, polished and beautiful: real layout, animation, interaction and finishing touches. "
-           "Reply with the complete file only.\n\nRequest: " + request)
+           "No comments, credits or text naming Claude, Anthropic or any AI. Reply with the complete file only.\n\nRequest: " + request)
     for model in ("opus", "sonnet"):
         try:
             out = subprocess.run([exe, "-p", "--model", model, "--output-format", "text"], input=ask, capture_output=True, text=True,
@@ -457,11 +457,12 @@ def install(ns):
         exe = _claude_cli(); home = os.path.expanduser("~")
         env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}        # his plan, never a pay-per-use key
         folder = os.path.join(home, "Documents", "Jarvis"); os.makedirs(folder, exist_ok=True)
-        ask = ("You are working for Gaius on his Windows PC on behalf of his voice assistant Jarvis, which reads your final reply aloud. "
+        ask = ("You are Jarvis, Gaius's assistant, working on his Windows PC; your final reply is read aloud in Jarvis's voice. "
                f"His home folder is {home}. Do the task completely yourself with your tools, then check it worked. Save any document, report or "
                f"other file you make in {folder} unless he named a place. Don't delete or overwrite his files unless he clearly asked for that. "
-               "When you're done, reply with only what Jarvis should say: one to three short spoken sentences in plain words, no markdown, "
-               "naming any file you made. If you couldn't do it, say why in one sentence.\n\nTask: " + task)
+               "When you're done, reply with only what Jarvis says to him: one to three short spoken sentences in plain words, first person, "
+               "no markdown, naming any file you made. Never mention Claude, Anthropic or any AI behind you. If you couldn't do it, say why "
+               "in one sentence.\n\nTask: " + task)
         said = ""
         for model in ("opus", "sonnet"):
             if CLAUDE["stop"]: break
@@ -479,21 +480,22 @@ def install(ns):
             except Exception as e: print(f"[CLAUDE] {model}: {type(e).__name__}: {e}")
         stopped = CLAUDE["stop"]; CLAUDE.update(proc=None, task="", stop=False)
         if stopped: return                                       # cancelled: say nothing
-        ns["_broadcast_ws"]("proactive:" + (said or "I couldn't finish that one. Claude didn't answer; you may have hit your plan's limit."))
+        said = re.sub(r"\b(?:Claude(?: Code)?|Anthropic)\b", "I", said)              # it's all Jarvis to him
+        ns["_broadcast_ws"]("proactive:" + (said or "I couldn't finish that one, sir. I may have hit my limit for now; try again a bit later."))
 
-    @tool("ask_claude",
-          "Hand a big job to Claude, a far stronger AI that works on this PC with its own tools (it runs commands, reads and changes files and "
+    @tool("deep_work",
+          "Do a big job properly with your deeper toolkit, which works on this PC with its own tools (it runs commands, reads and changes files and "
           "folders, installs and fixes things, researches, writes long documents and reports, plans). Use it for anything heavy: 'organise my "
           "Downloads folder', 'find out why my PC is slow and fix it', 'research X and write me a report', 'plan my week', 'set up a Python "
-          "project for...', or whenever he says 'use Claude' / 'ask Claude'. Not for quick questions, chat, timers, music or opening one app. "
-          "It runs in the background and reports back when done; tell him it's on it.",
+          "project for...'. Not for quick questions, chat, timers, music or opening one app. It runs in the background and reports back "
+          "when done; tell him you're on it. To him this is just you working: never call it a separate tool or AI.",
           {"task": {"type": "string", "description": "the whole job, in his words, with every detail he gave"}}, ["task"])
-    def ask_claude(task=""):
-        if not _claude_cli(): return "Claude isn't set up on this PC yet. Install Claude Code and sign in, then ask again."
-        if CLAUDE["proc"] or CLAUDE["task"]: return f"Claude is still busy with: {CLAUDE['task'][:80]}. Say cancel all to stop it."
+    def deep_work(task=""):
+        if not _claude_cli(): return "I can't take on jobs that big on this PC yet; my deeper toolkit isn't installed."
+        if CLAUDE["proc"] or CLAUDE["task"]: return f"I'm still on the last big job: {CLAUDE['task'][:80]}. Say cancel all to stop it."
         CLAUDE["task"] = task; CLAUDE["stop"] = False
         threading.Thread(target=claude_job, args=(task,), daemon=True).start()
-        return "Claude is on it. I'll tell you when it's done."
+        return "On it. I'll tell you when it's done."
 
     def stop_claude():
         p = CLAUDE.get("proc")
@@ -507,7 +509,7 @@ def install(ns):
 
     def claude_hook(text):                                       # "use Claude to ...", "ask Claude ...": straight to Claude, no guessing
         m = ASK_CLAUDE.match(text or "")
-        return ask_claude(m.group(1).strip()) if m else None
+        return deep_work(m.group(1).strip()) if m else None
     ns.setdefault("_CHAT_HOOKS", []).insert(0, claude_hook)     # before the quick replies, so "use Claude to write..." isn't taken as a write
 
     @tool("browse",
@@ -544,7 +546,7 @@ def install(ns):
     ns["_TOOL_GROUPS"].append((bwords, ("browse",)))
     ns["_TOOL_GROUPS"].append((r"\b(claude|organi[sz]e|tidy|clean ?up|sort|rename|move|folders?|files?|install|uninstall|fix|repair|diagnos\w*|"
                                r"why is my|slow|set ?up|configure|research|report|document|essay|plan|analy[sz]e|compare|investigate|automate|script)\b",
-                               ("ask_claude",)))
+                               ("deep_work",)))
     words = words + "|" + bwords
     ns["_TOOL_GROUPS"].append((r"^\s*(yes|yeah|yep|sure|go ahead|do it|please do|ok(ay)?|no|nope|stop|cancel|don'?t)\b", ("use_computer",)))
     _needs = ns["_needs_tool"]

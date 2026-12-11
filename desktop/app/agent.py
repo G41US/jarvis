@@ -17,7 +17,7 @@ NEVER = {"do_task", "mission"}     # only what would start a job inside a job; e
 # always offered to the agent, whatever the goal says
 BASE = ("search_web", "wikipedia", "news_headlines", "fetch_page", "use_computer", "browse", "open_app", "read_file", "list_files",
         "search_files", "create_text_file", "take_note", "read_notes", "get_time", "calculate", "set_reminder", "look_at_screen",
-        "remember", "recall", "window_control", "take_screenshot", "type_text", "cyber_asset_inventory", "ask_claude")
+        "remember", "recall", "window_control", "take_screenshot", "type_text", "cyber_asset_inventory", "deep_work")
 YES = re.compile(r"^\s*(yes|yeah|yep|yup|sure|ok(ay)?|go ahead|do it|go for it|approved?|allow( it)?|please do|of course|fine)\b", re.I)
 NO = re.compile(r"^\s*(no|nope|nah|don'?t|do not|stop|cancel|deny|not now|leave it)\b", re.I)
 CANCEL = re.compile(r"^\W*(?:please |hey jarvis,? |jarvis,? )?(?:cancel|stop|kill|end|abort|consider)\b.*\b(?:jobs?|tasks?|projects?|everything|all of (?:it|them)|what you'?re doing)\b", re.I)
