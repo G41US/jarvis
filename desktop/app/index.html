@@ -2322,14 +2322,11 @@ async function openLiveMic() {
 // wake word, which reopens its own mic, still works: he says "Hey Jarvis", it wakes, and then hears nothing. Start over with a fresh mic.
 function watchMic(stream) {
   const track = stream && stream.getAudioTracks()[0]; if (!track) return;
-  let quietSince = 0;
-  const restart = why => { console.log('[MIC] ' + why + '; reopening the microphone'); setTimeout(() => location.reload(), 800); };
+  // only a microphone that is really gone ('ended'); 'muted' flickers in normal use and must never restart anything
+  let done = false;
+  const restart = why => { if (done) return; done = true; console.log('[MIC] ' + why + '; reopening the microphone'); setTimeout(() => location.reload(), 800); };
   track.addEventListener('ended', () => restart('the microphone was disconnected'));
-  const iv = setInterval(() => {
-    if (track.readyState === 'ended') { clearInterval(iv); return restart('the microphone stopped'); }
-    if (track.muted) { quietSince = quietSince || Date.now(); if (Date.now() - quietSince > 8000) { clearInterval(iv); restart('the microphone went silent'); } }
-    else quietSince = 0;
-  }, 2000);
+  const iv = setInterval(() => { if (track.readyState === 'ended') { clearInterval(iv); restart('the microphone stopped'); } }, 3000);
 }
 
 async function initialize() {
