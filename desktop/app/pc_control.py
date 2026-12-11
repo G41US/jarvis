@@ -124,13 +124,28 @@ bouncy or gimmicky. One error stops the whole page, so make sure every name you 
 AVOID (AI slop): purple-to-blue gradient blobs, neon glow on everything, a centred hero plus three identical feature cards, emoji or
 clip-art icons, rainbow colours, plain spheres and cubes in flat colours, drop-shadow overload, cramped text, default system fonts.
 
-IMAGES. If real photos help, use ones from images.unsplash.com that fit, and check each URL loads.
+REAL IMAGERY, ALWAYS. A premium site lives on real photography and real 3D, never placeholders, emoji or flat shapes standing in
+for things. Use your web tools to find real, free-to-use photos that fit (Unsplash, Pexels, Wikimedia Commons), pick ones with
+consistent light and colour, and DOWNLOAD them into an assets folder next to index.html (cropped and sized sensibly, under about
+400 KB each) instead of hot-linking. For 3D, use real assets: CC0 HDRIs and models from Poly Haven (api.polyhaven.com lists them;
+dl.polyhaven.org serves the files) or the Khronos glTF sample models, downloaded into assets too; light the scene with the HDRI
+(RGBELoader + PMREMGenerator) so materials reflect a real environment. Product sites show the products themselves: real photos in
+rounded image cards, a hero with the product large and well lit, small floating info chips (price, stock, a check badge).
 
-PROCESS. Write it as one self-contained index.html in the current folder (CDN libraries only). Then look at it: screenshot it with
-headless Edge at 1440x900 and at 390x844, for example
-& "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe" --headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --hide-scrollbars --virtual-time-budget=9000 --window-size=1440,900 --screenshot="$PWD\\shot-desktop.png" "file:///$PWD/index.html"
-(Edge may sit elsewhere; find it), open the PNGs and judge them hard as that lead designer. Fix whatever looks cheap, broken, empty
-or cartoonish, and check again, up to three rounds. Delete the screenshots when you're done.
+THE CRAFT DETAILS that make it feel finished: a slim announcement bar, a pill-shaped navigation with an active state, small
+uppercase eyebrow labels over section titles, headings that mix a bold grotesk with an italic serif accent word in the brand colour,
+badges and tags on cards ('New', '-5%'), a heart or save icon, arrow buttons, generous rounded corners, a warm off-white or deep
+background (not pure white or pure black), hover states on everything clickable, and real prices, names and details for the place
+he lives (Nigeria: prices in naira) unless he says otherwise. If he points to a site he likes, study it with your web tools and match
+its level of craft without copying its brand.
+
+PROCESS. Build it as index.html plus its assets folder in the current folder (CDN libraries are fine). Jarvis serves this folder at
+http://127.0.0.1:8000/sites/{name}/ so models and HDRIs load. Then look at it: screenshot that address with headless Edge at 1440x900
+and at 390x844, for example
+& "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe" --headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --hide-scrollbars --virtual-time-budget=9000 --window-size=1440,900 --screenshot="$PWD\\shot-desktop.png" "http://127.0.0.1:8000/sites/{name}/"
+(Edge may sit elsewhere; find it), open the PNGs and judge them hard as that lead designer: is every image real and loading, does it
+look like a site people pay for? Fix whatever looks cheap, broken, empty or cartoonish, and check again, up to three rounds. Delete the
+screenshots when you're done.
 """
 
 LAST_LIMIT = [""]
@@ -489,7 +504,8 @@ def install(ns):
         while os.path.exists(folder): folder = f"{base}-{n}"; n += 1
         os.makedirs(folder)
         env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
-        ask = (SITE_BRIEF + "\nWhat he asked for: " + request + "\n\nWhen it's finished, reply with only what Jarvis says to him: one or two "
+        name = os.path.basename(folder)
+        ask = (SITE_BRIEF.replace("{name}", name) + "\nWhat he asked for: " + request + "\n\nWhen it's finished, reply with only what Jarvis says to him: one or two "
                "short spoken sentences on what you built, plain words, first person. Never mention Claude, Anthropic or any AI.")
         said = ""
         for model in ("opus", "sonnet"):
@@ -516,7 +532,7 @@ def install(ns):
         except Exception: pass
         code = _app_exe("code")
         if code: subprocess.Popen([code, folder, page])           # the project in his editor...
-        if WIN: os.startfile(page)                                # ...and the site itself in his browser
+        if WIN: os.startfile(f"http://127.0.0.1:8000/sites/{os.path.basename(folder)}/")   # ...and the site in his browser, served so 3D assets load
         said = re.sub(r"\b(?:Claude(?: Code)?|Anthropic)\b", "I", said)
         ns["_broadcast_ws"]("proactive:" + (said or "Your site's ready, sir.") + " It's open in VS Code and your browser.")
 

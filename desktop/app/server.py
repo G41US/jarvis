@@ -1436,6 +1436,8 @@ app = FastAPI(lifespan=_lifespan)
 print("[VERSION] server.py v33 — worldwide navigation: face-to-map, Google/Apple/own map, streaming tools")
 os.makedirs("models", exist_ok=True)
 app.mount("/models", StaticFiles(directory="models"), name="models")
+_SITES = os.path.join(os.path.expanduser("~"), "Documents", "Jarvis", "sites"); os.makedirs(_SITES, exist_ok=True)
+app.mount("/sites", StaticFiles(directory=_SITES, html=True), name="sites")   # sites Jarvis builds, served so their 3D models and HDRIs load
 
 # ============================================================
 # SPOTIFY  (uses SPOTIFY_CLIENT_ID/SECRET defined at top of file)
