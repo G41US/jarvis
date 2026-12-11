@@ -78,6 +78,9 @@ def _unfence(text): return re.sub(r"^```[\w-]*\n|\n?```\s*$", "", (text or "").s
 
 ASK_CLAUDE = re.compile(r"^\W*(?:(?:hey )?jarvis,?\s*)?(?:please\s+)?(?:use|ask|get|let|have)\s+claude\s+(?:to\s+|for\s+|and\s+|on\s+)?(?:this:?\s*)?(.{6,})", re.I)
 
+ANSWER = re.compile(r"^\W*(?:(?:hey )?jarvis,?\s*)?(?:yes|yeah|yep|yup|sure|ok(?:ay)?|go ahead|do it|go for it|please do|of course|"
+                    r"no|nope|nah|don'?t|leave (?:it|them)|keep (?:it|them)|just|all of (?:it|them)|only)\b", re.I)
+
 def _just_the_file(text):
     """The file inside a reply that may add a sentence before or after it."""
     text = text or ""
@@ -450,9 +453,9 @@ def install(ns):
         os.startfile(path) if WIN else None             # an app we can't start with a file: open it with whatever handles that kind of file
         return f"I saved it as {os.path.basename(path)} in Documents, Jarvis, and opened it."
 
-    CLAUDE = {"proc": None, "task": "", "stop": False}
+    CLAUDE = {"proc": None, "task": "", "stop": False, "asked": ""}
 
-    def claude_job(task):
+    def claude_job(task, follow_up=False):
         """Claude Code, signed in to his Claude plan, does the whole job on the PC with its own tools; Jarvis says the result."""
         import subprocess
         exe = _claude_cli(); home = os.path.expanduser("~")
@@ -460,15 +463,18 @@ def install(ns):
         folder = os.path.join(home, "Documents", "Jarvis"); os.makedirs(folder, exist_ok=True)
         ask = ("You are Jarvis, Gaius's assistant, working on his Windows PC; your final reply is read aloud in Jarvis's voice. "
                f"His home folder is {home}. Do the task completely yourself with your tools, then check it worked. Save any document, report or "
-               f"other file you make in {folder} unless he named a place. Don't delete or overwrite his files unless he clearly asked for that. "
+               f"other file you make in {folder} unless he named a place. Don't delete or overwrite his files unless he clearly asked for that; "
+               "when he has asked you to delete or clear things, do it without asking again, sending them to the Recycle Bin (never "
+               "permanent deletion), and say how many went. Ask him a question only if the task is truly unclear or would be irreversible. "
                "When you're done, reply with only what Jarvis says to him: one to three short spoken sentences in plain words, first person, "
                "no markdown, naming any file you made. Never mention Claude, Anthropic or any AI behind you. If you couldn't do it, say why "
                "in one sentence.\n\nTask: " + task)
+        if follow_up: ask = f"He answered your last question: \"{task}\". Carry on with the job now, same rules as before for your reply."
         said = ""
         for model in ("opus", "sonnet"):
             if CLAUDE["stop"]: break
             try:
-                p = subprocess.Popen([exe, "-p", "--model", model, "--permission-mode", "auto", "--output-format", "text"],
+                p = subprocess.Popen([exe, "-p", *(["--continue"] if follow_up else []), "--model", model, "--permission-mode", "auto", "--output-format", "text"],
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
                                      cwd=home, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
                 CLAUDE["proc"] = p
@@ -482,6 +488,7 @@ def install(ns):
         stopped = CLAUDE["stop"]; CLAUDE.update(proc=None, task="", stop=False)
         if stopped: return                                       # cancelled: say nothing
         said = re.sub(r"\b(?:Claude(?: Code)?|Anthropic)\b", "I", said)              # it's all Jarvis to him
+        CLAUDE["asked"] = said if said.rstrip().endswith("?") else ""          # a question back: his next yes / no carries the job on
         ns["_broadcast_ws"]("proactive:" + (said or "I couldn't finish that one, sir. I may have hit my limit for now; try again a bit later."))
 
     @tool("deep_work",
@@ -494,9 +501,11 @@ def install(ns):
     def deep_work(task=""):
         if not _claude_cli(): return "I can't take on jobs that big on this PC yet; my deeper toolkit isn't installed."
         if CLAUDE["proc"] or CLAUDE["task"]: return f"I'm still on the last big job: {CLAUDE['task'][:80]}. Say cancel all to stop it."
-        CLAUDE["task"] = task; CLAUDE["stop"] = False
+        CLAUDE["task"] = task; CLAUDE["stop"] = False; CLAUDE["asked"] = ""
         threading.Thread(target=claude_job, args=(task,), daemon=True).start()
         return "On it. I'll tell you when it's done."
+    ns["_deep_work"] = deep_work
+    ns["_deep_work_ready"] = lambda: bool(_claude_cli())
 
     def stop_claude():
         p = CLAUDE.get("proc")
@@ -509,6 +518,10 @@ def install(ns):
     ns["_stop_claude"] = stop_claude
 
     def claude_hook(text):                                       # "use Claude to ...", "ask Claude ...": straight to Claude, no guessing
+        if CLAUDE["asked"] and not (CLAUDE["proc"] or CLAUDE["task"]) and ANSWER.match(text or ""):   # his answer to its question
+            CLAUDE["asked"] = ""; CLAUDE["task"] = text
+            threading.Thread(target=claude_job, args=(text, True), daemon=True).start()
+            return "Right, carrying on."
         m = ASK_CLAUDE.match(text or "")
         return deep_work(m.group(1).strip()) if m else None
     ns.setdefault("_CHAT_HOOKS", []).insert(0, claude_hook)     # before the quick replies, so "use Claude to write..." isn't taken as a write

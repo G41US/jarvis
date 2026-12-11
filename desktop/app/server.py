@@ -2521,8 +2521,17 @@ def _read_notes():
     if not os.path.exists("notes.txt"): return "No notes yet."
     with open("notes.txt", encoding="utf-8") as f: return f.read()[-2000:] or "Notes are empty."
 
-@tool("list_files", "List files in a folder.", {"folder": {"type": "string"}})
-def _list_files(folder: str = "."): return "\n".join(os.listdir(folder))
+@tool("list_files", "List what's in a folder: 'Downloads', 'Desktop', 'Documents' or a full path.", {"folder": {"type": "string"}})
+def _list_files(folder: str = "", path: str = "", query: str = "", **_):
+    """His folders by name ('Downloads', '~/Desktop') or a full path; up to 200 names, folders marked with a slash."""
+    f = (folder or path or query or "").strip().strip('"')
+    home = os.path.expanduser("~")
+    named = {n.lower(): os.path.join(home, n) for n in ("Downloads", "Desktop", "Documents", "Pictures", "Music", "Videos")}
+    f = named.get(f.lower().rstrip("/\\").replace("my ", "").replace(" folder", ""), os.path.expanduser(f) if f else home)
+    if not os.path.isdir(f): return f"There's no folder at {f}."
+    names = sorted(os.listdir(f))
+    shown = [n + ("/" if os.path.isdir(os.path.join(f, n)) else "") for n in names[:200]]
+    return f"{f} ({len(names)} items):\n" + "\n".join(shown) + ("\n..." if len(names) > 200 else "")
 
 @tool("read_file", "Read a text file.", {"path": {"type": "string"}}, ["path"])
 def _read_file(path: str):

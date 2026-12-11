@@ -54,6 +54,9 @@ class WriteTests(unittest.TestCase):
         self.assertEqual(m("have Claude plan my week"), "plan my week")
         self.assertIsNone(m("what is Claude?"))
         self.assertIsNone(m("I use Claude a lot"))
+        exec(SRC[SRC.index("ANSWER = re.compile"):SRC.index("def _just_the_file")], ns)
+        for t in ["Yes, please.", "yeah go ahead", "No, keep them", "just the FBX ones", "Jarvis, do it"]: self.assertTrue(ns["ANSWER"].match(t), t)
+        for t in ["What's the weather?", "Open Spotify"]: self.assertFalse(ns["ANSWER"].match(t), t)
 
 
 if __name__ == "__main__":

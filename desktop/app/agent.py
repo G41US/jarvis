@@ -156,6 +156,8 @@ def install(ns):
                 {"goal": {"type": "string", "description": "what he wants done, in his words"}}, ["goal"])
     def _do_task(goal=""):
         if not str(goal).strip(): return "What should I do?"
+        if ns.get("_deep_work_ready") and ns["_deep_work_ready"]():   # the deep worker does these jobs far better: one path, no second-guessing
+            return ns["_deep_work"](str(goal).strip())
         busy = [t for t in tasks.values() if t["status"] in ("working", "waiting")]
         if len(busy) >= 2: return "I'm already on two jobs. Let one finish, or tell me to stop one."
         start(str(goal).strip())
