@@ -90,6 +90,45 @@ def _just_the_file(text):
     if i >= 0: return text[i:low.rfind("</html>") + 7 if "</html>" in low else len(text)].strip()
     return text.strip()
 
+_SITE_ASK = re.compile(r"\b(website|web ?site|web ?page|landing page|home ?page|portfolio|web app|3d (site|page|experience|scene)|3d)\b", re.I)
+
+SITE_BRIEF = """You are the lead designer and creative developer at a top studio (think Awwwards Site of the Day, Apple, Linear, Lusion,
+Active Theory). Build what he asked as a premium, finished website. It must look expensive and intentional, never like a template,
+a cartoon or AI slop.
+
+ART DIRECTION FIRST. Pick one clear concept for the subject, a restrained palette (two or three neutrals plus one accent) and a
+real type pairing from Google Fonts (a characterful display face plus a clean text face, e.g. Fraunces + Inter Tight, Instrument
+Serif + Inter, Space Grotesk + IBM Plex Sans). Write real, specific copy for the subject: no lorem ipsum, no 'Welcome to our
+website', no 'Unlock / Elevate / Seamless / Revolutionize', no emoji.
+
+LAYOUT. Editorial and confident: large type, generous whitespace, an asymmetric grid, clear hierarchy, purposeful sections
+(navigation, a hero that is an experience, content sections, footer). Fully responsive down to a 390px phone.
+
+3D (whenever 3D is asked for or fits). three.js 0.160 via this import map:
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+Make it look real, not cartoon: physically based materials (MeshPhysicalMaterial / MeshStandardMaterial with tuned roughness,
+metalness, clearcoat, transmission where it fits), image-based lighting from RoomEnvironment through PMREMGenerator, ACESFilmic tone
+mapping, sRGB output, soft shadows, depth and atmosphere (fog, fresnel rim light, subtle glow). Get detail from geometry and custom
+shaders (noise, displacement, procedural surfaces, particles), never flat single-colour primitives. Post-processing with
+EffectComposer: RenderPass, a subtle UnrealBloomPass, OutputPass. Camera moves with scroll and the mouse, smoothly damped. Cap the
+pixel ratio at 2 and keep 60fps.
+
+MOTION. GSAP 3.12.5 + ScrollTrigger (https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js and .../ScrollTrigger.min.js) and Lenis
+smooth scroll (https://cdn.jsdelivr.net/npm/lenis@1.1.13/dist/lenis.min.js). Eased, calm reveals and scroll-driven scenes; nothing
+bouncy or gimmicky.
+
+AVOID (AI slop): purple-to-blue gradient blobs, neon glow on everything, a centred hero plus three identical feature cards, emoji or
+clip-art icons, rainbow colours, plain spheres and cubes in flat colours, drop-shadow overload, cramped text, default system fonts.
+
+IMAGES. If real photos help, use ones from images.unsplash.com that fit, and check each URL loads.
+
+PROCESS. Write it as one self-contained index.html in the current folder (CDN libraries only). Then look at it: screenshot it with
+headless Edge at 1440x900 and at 390x844, for example
+& "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe" --headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --hide-scrollbars --virtual-time-budget=9000 --window-size=1440,900 --screenshot="$PWD\\shot-desktop.png" "file:///$PWD/index.html"
+(Edge may sit elsewhere; find it), open the PNGs and judge them hard as that lead designer. Fix whatever looks cheap, broken, empty
+or cartoonish, and check again, up to three rounds. Delete the screenshots when you're done.
+"""
+
 def _claude_cli():
     import shutil
     home = os.path.expanduser("~")
@@ -411,8 +450,41 @@ def install(ns):
           "'put a shopping list in Word'. It writes the content itself (code, letter, list...), saves it in Documents/Jarvis and opens that file in the app.",
           {"app": {"type": "string", "description": "notepad, vs code, word..."}, "request": {"type": "string", "description": "what to write, in his words"}},
           ["app", "request"])
+    def site_job(request, app):
+        """A website built like a studio would: designed, built, screenshotted and refined on his PC, then opened in his editor and browser."""
+        import subprocess
+        exe = _claude_cli(); home = os.path.expanduser("~")
+        words = [w for w in re.findall(r"[a-z0-9]+", request.lower()) if w not in _FILLER][:5]
+        base = os.path.join(home, "Documents", "Jarvis", "sites", "-".join(words) or "site"); folder, n = base, 2
+        while os.path.exists(folder): folder = f"{base}-{n}"; n += 1
+        os.makedirs(folder)
+        env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+        ask = (SITE_BRIEF + "\nWhat he asked for: " + request + "\n\nWhen it's finished, reply with only what Jarvis says to him: one or two "
+               "short spoken sentences on what you built, plain words, first person. Never mention Claude, Anthropic or any AI.")
+        said = ""
+        for model in ("opus", "sonnet"):
+            try:
+                out = subprocess.run([exe, "-p", "--model", model, "--effort", "high", "--permission-mode", "auto", "--output-format", "text"],
+                                     input=ask, capture_output=True, text=True, encoding="utf-8", timeout=2400, env=env, cwd=folder,
+                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                said = (out.stdout or "").strip()
+                if out.returncode == 0 and os.path.exists(os.path.join(folder, "index.html")): print(f"[SITE] {model} built {folder}"); break
+                print(f"[SITE] {model}: exit {out.returncode} {(out.stderr or out.stdout or '')[:200]!r}"); said = ""
+            except Exception as e: print(f"[SITE] {model}: {type(e).__name__}: {e}")
+        page = os.path.join(folder, "index.html")
+        if not os.path.exists(page):
+            ns["_broadcast_ws"]("proactive:I couldn't finish that site, sir. I may have hit my limit for now; try again a bit later."); return
+        code = _app_exe("code")
+        if code: subprocess.Popen([code, folder, page])           # the project in his editor...
+        if WIN: os.startfile(page)                                # ...and the site itself in his browser
+        said = re.sub(r"\b(?:Claude(?: Code)?|Anthropic)\b", "I", said)
+        ns["_broadcast_ws"]("proactive:" + (said or "Your site's ready, sir.") + " It's open in VS Code and your browser.")
+
     def write_into_app(app="", request=""):
         if RUN["busy"]: return "I'm working the screen right now. Say stop first."
+        if _SITE_ASK.search(request) and _CODE_ASK.search(request) and _claude_cli():     # a website: designed properly, not dashed off
+            threading.Thread(target=site_job, args=(request, app), daemon=True).start()
+            return "I'm designing it properly, so give me a few minutes. I'll open it in VS Code and your browser when it's done."
         rule = (f"Write exactly what is asked; it goes straight into {app}. Output only the content itself: "
                  "no explanation, no markdown fences. A poem, letter, story, list or notes is plain text, never HTML or code. Only when he "
                  "asks for code, a program, a website or a web page, write complete runnable code (a website: one self-contained HTML file). "
