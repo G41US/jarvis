@@ -187,6 +187,16 @@ def main():
 
             x = np.frombuffer(pcm, dtype=np.int16)
             if len(x): level = max(level, float(np.max(np.abs(x))))
+            # a mic that hands back pure silence (it happens after Windows resets the audio, or when it opens while another app grabs
+            # the device) never wakes on its own: if it has heard nothing at all for 20 s, close it and open it again
+            loud = len(x) and float(np.max(np.abs(x))) > 60
+            if loud or not state.get("quiet_since"): state["quiet_since"] = time.time()
+            if not loud and time.time() - state["quiet_since"] > 20:
+                log("mic has heard nothing for 20 s; reopening it")
+                try: stream.close()
+                except Exception: pass
+                stream, state["quiet_since"] = None, 0
+                time.sleep(1); continue
             if rate != RATE:
                 x = np.interp(np.linspace(0, len(x) - 1, CHUNK), np.arange(len(x)), x).astype(np.int16)
 
