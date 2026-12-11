@@ -58,6 +58,12 @@ class WriteTests(unittest.TestCase):
         for t in ["Yes, please.", "yeah go ahead", "No, keep them", "just the FBX ones", "Jarvis, do it"]: self.assertTrue(ns["ANSWER"].match(t), t)
         for t in ["What's the weather?", "Open Spotify"]: self.assertFalse(ns["ANSWER"].match(t), t)
 
+    def test_when_the_plan_limit_lifts(self):
+        ns = {"re": re}
+        exec(SRC[SRC.index('LAST_LIMIT = [""]'):SRC.index("def _claude_cli")], ns)
+        self.assertEqual(ns["_until"]("You've hit your 5-hour limit \u00b7 resets 12:20pm (Africa/Lagos)\n"), " until 12:20pm")
+        self.assertEqual(ns["_until"](""), "")
+
 
 if __name__ == "__main__":
     unittest.main()

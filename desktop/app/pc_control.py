@@ -129,6 +129,12 @@ headless Edge at 1440x900 and at 390x844, for example
 or cartoonish, and check again, up to three rounds. Delete the screenshots when you're done.
 """
 
+LAST_LIMIT = [""]
+def _until(msg):
+    """'You've hit your 5-hour limit · resets 12:20pm (Africa/Lagos)' -> ' until 12:20pm'."""
+    m = re.search(r"resets\s+(?:at\s+)?([0-9]{1,2}(?::[0-9]{2})?\s*[ap]m|[A-Z][a-z]{2}\s+\d+[^(\n]*)", msg or "", re.I)
+    return f" until {m.group(1).strip()}" if m else (" for a while; I've hit my usage limit" if "limit" in (msg or "").lower() else "")
+
 def _claude_cli():
     import shutil
     home = os.path.expanduser("~")
@@ -470,10 +476,21 @@ def install(ns):
                 said = (out.stdout or "").strip()
                 if out.returncode == 0 and os.path.exists(os.path.join(folder, "index.html")): print(f"[SITE] {model} built {folder}"); break
                 print(f"[SITE] {model}: exit {out.returncode} {(out.stderr or out.stdout or '')[:200]!r}"); said = ""
+                if "limit" in (out.stderr or out.stdout or "").lower(): LAST_LIMIT[0] = out.stderr or out.stdout; break   # both models share the plan's limit
             except Exception as e: print(f"[SITE] {model}: {type(e).__name__}: {e}")
         page = os.path.join(folder, "index.html")
+        if not os.path.exists(page):                 # plan limit or an error: a quicker version from the everyday model, same brief
+            try:
+                r = ns["_groq_create"](model=ns["GROQ_MODEL"], max_tokens=8000, temperature=0.4, messages=[
+                    {"role": "system", "content": SITE_BRIEF.split("PROCESS.")[0] + "Output only the complete index.html: no explanation, no fences."},
+                    {"role": "user", "content": request}])
+                body = _just_the_file(r.choices[0].message.content)
+                if "<html" in body.lower():
+                    with open(page, "w", encoding="utf-8") as f: f.write(body)
+                    said = f"My full design tools are resting{_until(LAST_LIMIT[0])}, so this is a quicker version. Ask me again after that for the full studio treatment."
+            except Exception as e: print(f"[SITE] fallback: {type(e).__name__}: {e}")
         if not os.path.exists(page):
-            ns["_broadcast_ws"]("proactive:I couldn't finish that site, sir. I may have hit my limit for now; try again a bit later."); return
+            ns["_broadcast_ws"]("proactive:I couldn't build that site just now, sir" + _until(LAST_LIMIT[0]) + "."); return
         code = _app_exe("code")
         if code: subprocess.Popen([code, folder, page])           # the project in his editor...
         if WIN: os.startfile(page)                                # ...and the site itself in his browser
@@ -554,6 +571,7 @@ def install(ns):
                 said = (out or "").strip()
                 if p.returncode == 0 and said: print(f"[CLAUDE] {model} done: {said[:200]!r}"); break
                 print(f"[CLAUDE] {model}: exit {p.returncode} {(err or out or '')[:200]!r}"); said = ""
+                if "limit" in (err or out or "").lower(): LAST_LIMIT[0] = err or out; break
             except subprocess.TimeoutExpired:
                 p.kill(); said = "That job ran past half an hour, so I stopped it."; break
             except Exception as e: print(f"[CLAUDE] {model}: {type(e).__name__}: {e}")
@@ -561,7 +579,7 @@ def install(ns):
         if stopped: return                                       # cancelled: say nothing
         said = re.sub(r"\b(?:Claude(?: Code)?|Anthropic)\b", "I", said)              # it's all Jarvis to him
         CLAUDE["asked"] = said if said.rstrip().endswith("?") else ""          # a question back: his next yes / no carries the job on
-        ns["_broadcast_ws"]("proactive:" + (said or "I couldn't finish that one, sir. I may have hit my limit for now; try again a bit later."))
+        ns["_broadcast_ws"]("proactive:" + (said or "I couldn't finish that one, sir" + (_until(LAST_LIMIT[0]) or ". Try again a bit later") + "."))
 
     @tool("deep_work",
           "Do a big job properly with your deeper toolkit, which works on this PC with its own tools (it runs commands, reads and changes files and "
